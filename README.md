@@ -43,7 +43,6 @@ npm install
 npm start
 ```
 
-Then open `http://127.0.0.1:3000` in your browser.
 
 ## Deploying to Vercel
 
@@ -57,3 +56,4 @@ Then open `http://127.0.0.1:3000` in your browser.
 ```powershell
 npm test
 ```
+**live link** : https://internsync-1.onrender.com/
