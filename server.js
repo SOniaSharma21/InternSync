@@ -633,11 +633,11 @@ export function createApp(options = {}) {
         const search = (url.searchParams.get("search") || "").trim().toLowerCase();
         const filteredInterns = search
           ? interns.filter(
-              (i) =>
-                i.full_name.toLowerCase().includes(search) ||
-                i.intern_code.toLowerCase().includes(search) ||
-                i.track.toLowerCase().includes(search)
-            )
+            (i) =>
+              i.full_name.toLowerCase().includes(search) ||
+              i.intern_code.toLowerCase().includes(search) ||
+              i.track.toLowerCase().includes(search)
+          )
           : interns;
 
         return sendJson(res, 200, {
@@ -778,7 +778,7 @@ export function createApp(options = {}) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const port = Number(process.env.PORT || 3000);
-  const host = process.env.HOST || "127.0.0.1";
+  const host = process.env.HOST || "0.0.0.0";
   const app = createApp();
   const server = http.createServer((req, res) => {
     app.handleRequest(req, res);
