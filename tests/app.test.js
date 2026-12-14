@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
+import { createMemoryStore, createMongoStore } from "../db.js";
 import { createApp } from "../server.js";
 
 function createTestClient(app) {
@@ -68,20 +66,18 @@ function createTestClient(app) {
   };
 }
 
-function makeTempDb() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "internsync-js-"));
-  return {
-    dir,
-    dbPath: path.join(dir, "test.db"),
-    cleanup() {
-      fs.rmSync(dir, { recursive: true, force: true });
-    },
-  };
-}
+test("createMongoStore requires MONGODB_URI when not provided", () => {
+  const previous = process.env.MONGODB_URI;
+  delete process.env.MONGODB_URI;
+  try {
+    assert.throws(() => createMongoStore(), /MONGODB_URI environment variable is required/);
+  } finally {
+    if (previous !== undefined) process.env.MONGODB_URI = previous;
+  }
+});
 
 test("intern ID registration, duplicate rejection, and login", async () => {
-  const tmp = makeTempDb();
-  const app = createApp(tmp.dbPath);
+  const app = createApp({ store: createMemoryStore() });
   const client = createTestClient(app);
 
   try {
@@ -113,15 +109,13 @@ test("intern ID registration, duplicate rejection, and login", async () => {
     assert.equal(login.status, 200);
     assert.equal(login.json.redirect, "/intern");
   } finally {
-    app.close();
-    tmp.cleanup();
+    await app.close();
   }
 });
 
 test("intern daily task, work done, blockage submission and full history", async () => {
-  const tmp = makeTempDb();
   let currentTime = new Date(2026, 11, 13, 10, 0, 0);
-  const app = createApp(tmp.dbPath, { nowFn: () => currentTime });
+  const app = createApp({ store: createMemoryStore(), nowFn: () => currentTime });
   const client = createTestClient(app);
 
   try {
@@ -165,15 +159,13 @@ test("intern daily task, work done, blockage submission and full history", async
     assert.equal(filtered.json.logs.length, 1);
     assert.equal(filtered.json.logs[0].today_task, "Integrate REST API");
   } finally {
-    app.close();
-    tmp.cleanup();
+    await app.close();
   }
 });
 
 test("intern can submit for today only and update from 12 AM of that day to 12 AM of next day only", async () => {
-  const tmp = makeTempDb();
   let currentTime = new Date(2026, 11, 14, 10, 0, 0);
-  const app = createApp(tmp.dbPath, { nowFn: () => currentTime });
+  const app = createApp({ store: createMemoryStore(), nowFn: () => currentTime });
   const client = createTestClient(app);
 
   try {
@@ -248,14 +240,12 @@ test("intern can submit for today only and update from 12 AM of that day to 12 A
     });
     assert.equal(crossEdit.status, 403);
   } finally {
-    app.close();
-    tmp.cleanup();
+    await app.close();
   }
 });
 
 test("access control prevents intern from viewing mentor APIs or pages", async () => {
-  const tmp = makeTempDb();
-  const app = createApp(tmp.dbPath);
+  const app = createApp({ store: createMemoryStore() });
   const client = createTestClient(app);
 
   try {
@@ -272,17 +262,15 @@ test("access control prevents intern from viewing mentor APIs or pages", async (
     assert.equal(mentorPage.status, 302);
     assert.equal(mentorPage.headers.location, "/?tab=mentor-login");
   } finally {
-    app.close();
-    tmp.cleanup();
+    await app.close();
   }
 });
 
 test("mentor unique login and clicking intern to view all timestamped records", async () => {
-  const tmp = makeTempDb();
   process.env.MENTOR_USERNAME = "mentor_admin";
   process.env.MENTOR_PASSWORD = "Mentor@2026";
   let currentTime = new Date(2026, 11, 14, 10, 0, 0);
-  const app = createApp(tmp.dbPath, { nowFn: () => currentTime });
+  const app = createApp({ store: createMemoryStore(), nowFn: () => currentTime });
   const client = createTestClient(app);
 
   try {
@@ -374,7 +362,6 @@ test("mentor unique login and clicking intern to view all timestamped records", 
     assert.match(csvResp.text, /INT-001/);
     assert.match(csvResp.text, /Missing schema doc for column X/);
   } finally {
-    app.close();
-    tmp.cleanup();
+    await app.close();
   }
 });

@@ -139,7 +139,7 @@ function renderLogs(logs, hasActiveFilter) {
 
   historyContainer.querySelectorAll(".edit-log-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      editingLogId = Number(btn.dataset.logId);
+      editingLogId = btn.dataset.logId;
       renderLogs(logs, hasActiveFilter);
     });
   });
@@ -154,7 +154,7 @@ function renderLogs(logs, hasActiveFilter) {
   historyContainer.querySelectorAll(".inline-edit-form").forEach((form) => {
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const logId = Number(form.dataset.logId);
+      const logId = form.dataset.logId;
       try {
         const res = await apiFetch(`/api/intern/logs/${logId}`, {
           method: "PUT",

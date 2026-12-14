@@ -62,7 +62,7 @@ function renderInternList(interns, search) {
   internListContainer.innerHTML = `<ul class="intern-list">${items}</ul>`;
   internListContainer.querySelectorAll(".intern-item").forEach((btn) => {
     btn.addEventListener("click", () => {
-      selectedInternId = Number(btn.dataset.internId);
+      selectedInternId = btn.dataset.internId;
       detailDateFilter = "";
       detailOnlyBlockers = false;
       loadInterns();

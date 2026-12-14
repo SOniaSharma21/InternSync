@@ -10,12 +10,27 @@ import {
   verifyPassword,
   verifySessionToken,
 } from "./auth.js";
-import { getLocalIsoTimestamp, initDatabase } from "./db.js";
+import { createMongoStore, getLocalIsoTimestamp } from "./db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
+const ENV_FILE = path.join(__dirname, ".env");
+
+if (fs.existsSync(ENV_FILE) && typeof process.loadEnvFile === "function") {
+  process.loadEnvFile(ENV_FILE);
+}
+
 const INTERN_CODE_RE = /^[A-Za-z0-9._-]{2,32}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+};
 
 function getLocalTodayIso(now = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
@@ -41,15 +56,6 @@ function getEditWindowForLogDate(logDate, now = new Date()) {
     editExpiresAt: getLocalIsoTimestamp(nextMidnight),
   };
 }
-
-const MIME_TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-};
 
 function formatDisplayTimestamp(isoStr) {
   if (!isoStr) return { dateDisplay: "—", timeDisplay: "—" };
@@ -122,15 +128,24 @@ function sendRedirect(res, location) {
   res.end();
 }
 
-function buildCookieHeader(token, maxAgeSeconds = 7 * 24 * 60 * 60) {
-  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
+function isHttpsRequest(req) {
+  return String(req.headers["x-forwarded-proto"] || "").toLowerCase() === "https";
 }
 
-function clearCookieHeader() {
-  return `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
+function buildCookieHeader(req, token, maxAgeSeconds = 7 * 24 * 60 * 60) {
+  const securePart = isHttpsRequest(req) ? "; Secure" : "";
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}${securePart}`;
+}
+
+function clearCookieHeader(req) {
+  const securePart = isHttpsRequest(req) ? "; Secure" : "";
+  return `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${securePart}`;
 }
 
 async function readJsonBody(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    return req.body;
+  }
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
@@ -154,10 +169,10 @@ function csvEscape(value) {
 }
 
 /**
- * Create the application request handler backed by SQLite.
+ * Create the application request handler backed by MongoDB (or an injected store).
  */
-export function createApp(dbPath, options = {}) {
-  const db = initDatabase(dbPath);
+export function createApp(options = {}) {
+  const store = options.store || createMongoStore(options.mongoOptions);
   const nowFn = typeof options.nowFn === "function" ? options.nowFn : () => new Date();
 
   function getSession(req) {
@@ -166,7 +181,8 @@ export function createApp(dbPath, options = {}) {
   }
 
   function serveStatic(res, filePath) {
-    const resolved = path.resolve(PUBLIC_DIR, filePath);
+    const cleanPath = filePath.replace(/^\/+/, "");
+    const resolved = path.resolve(PUBLIC_DIR, cleanPath);
     if (!resolved.startsWith(path.resolve(PUBLIC_DIR))) {
       sendJson(res, 403, { error: "Forbidden" });
       return;
@@ -210,6 +226,13 @@ export function createApp(dbPath, options = {}) {
 
       if (method === "GET" && pathname.startsWith("/public/")) {
         return serveStatic(res, pathname.slice("/public/".length));
+      }
+
+      if (
+        method === "GET" &&
+        (pathname === "/styles.css" || pathname.startsWith("/js/"))
+      ) {
+        return serveStatic(res, pathname);
       }
 
       // Auth & session API
@@ -256,28 +279,37 @@ export function createApp(dbPath, options = {}) {
           });
         }
 
-        const existing = db
-          .prepare("SELECT id FROM interns WHERE LOWER(intern_code) = LOWER(?)")
-          .get(internCode);
+        const existing = await store.findInternByCode(internCode);
         if (existing) {
           return sendJson(res, 409, {
             error: `Intern ID '${internCode}' is already registered. Please log in or choose another ID.`,
           });
         }
 
-        const createdAt = getLocalIsoTimestamp();
-        const result = db
-          .prepare(
-            `INSERT INTO interns (intern_code, full_name, track, password_hash, created_at)
-             VALUES (?, ?, ?, ?, ?)`
-          )
-          .run(internCode, fullName, track, hashPassword(password), createdAt);
+        const createdAt = getLocalIsoTimestamp(nowFn());
+        let created;
+        try {
+          created = await store.createIntern({
+            intern_code: internCode,
+            full_name: fullName,
+            track,
+            password_hash: hashPassword(password),
+            created_at: createdAt,
+          });
+        } catch (err) {
+          if (err?.code === 11000) {
+            return sendJson(res, 409, {
+              error: `Intern ID '${internCode}' is already registered. Please log in or choose another ID.`,
+            });
+          }
+          throw err;
+        }
 
         const token = createSessionToken({
           role: "intern",
-          userId: Number(result.lastInsertRowid),
-          internCode,
-          fullName,
+          userId: created.id,
+          internCode: created.intern_code,
+          fullName: created.full_name,
         });
 
         return sendJson(
@@ -286,9 +318,9 @@ export function createApp(dbPath, options = {}) {
           {
             message: `Intern ID '${internCode}' created!`,
             redirect: "/intern",
-            intern: { id: Number(result.lastInsertRowid), internCode, fullName, track },
+            intern: { id: created.id, internCode, fullName, track },
           },
-          { "Set-Cookie": buildCookieHeader(token) }
+          { "Set-Cookie": buildCookieHeader(req, token) }
         );
       }
 
@@ -297,10 +329,7 @@ export function createApp(dbPath, options = {}) {
         const internCode = String(body.internCode || "").trim();
         const password = String(body.password || "");
 
-        const intern = db
-          .prepare("SELECT * FROM interns WHERE LOWER(intern_code) = LOWER(?)")
-          .get(internCode);
-
+        const intern = await store.findInternByCode(internCode);
         if (!intern || !verifyPassword(password, intern.password_hash)) {
           return sendJson(res, 401, { error: "Invalid Intern ID or password." });
         }
@@ -316,7 +345,7 @@ export function createApp(dbPath, options = {}) {
           res,
           200,
           { message: "Signed in successfully.", redirect: "/intern" },
-          { "Set-Cookie": buildCookieHeader(token) }
+          { "Set-Cookie": buildCookieHeader(req, token) }
         );
       }
 
@@ -325,10 +354,7 @@ export function createApp(dbPath, options = {}) {
         const username = String(body.username || "").trim();
         const password = String(body.password || "");
 
-        const mentor = db
-          .prepare("SELECT * FROM mentors WHERE LOWER(username) = LOWER(?)")
-          .get(username);
-
+        const mentor = await store.findMentorByUsername(username);
         if (!mentor || !verifyPassword(password, mentor.password_hash)) {
           return sendJson(res, 401, { error: "Invalid Mentor username or password." });
         }
@@ -344,7 +370,7 @@ export function createApp(dbPath, options = {}) {
           res,
           200,
           { message: "Mentor signed in.", redirect: "/mentor" },
-          { "Set-Cookie": buildCookieHeader(token) }
+          { "Set-Cookie": buildCookieHeader(req, token) }
         );
       }
 
@@ -353,7 +379,7 @@ export function createApp(dbPath, options = {}) {
           res,
           200,
           { message: "Logged out.", redirect: "/" },
-          { "Set-Cookie": clearCookieHeader() }
+          { "Set-Cookie": clearCookieHeader(req) }
         );
       }
 
@@ -363,22 +389,12 @@ export function createApp(dbPath, options = {}) {
           return sendJson(res, 401, { error: "Intern login required." });
         }
 
-        const intern = db
-          .prepare("SELECT id, intern_code, full_name, track, created_at FROM interns WHERE id = ?")
-          .get(session.userId);
+        const intern = await store.findInternById(session.userId);
         if (!intern) {
           return sendJson(res, 404, { error: "Intern account not found." });
         }
 
-        const rawLogs = db
-          .prepare(
-            `SELECT id, log_date, today_task, work_done, blockages, entered_at, updated_at
-             FROM daily_logs
-             WHERE intern_id = ?
-             ORDER BY entered_at DESC, id DESC`
-          )
-          .all(session.userId);
-
+        const rawLogs = await store.listDailyLogsByIntern(session.userId);
         const now = nowFn();
         const allLogs = rawLogs.map((row) => enrichLog(row, now));
         const q = (url.searchParams.get("q") || "").trim().toLowerCase();
@@ -402,7 +418,13 @@ export function createApp(dbPath, options = {}) {
         }
 
         return sendJson(res, 200, {
-          intern,
+          intern: {
+            id: intern.id,
+            intern_code: intern.intern_code,
+            full_name: intern.full_name,
+            track: intern.track,
+            created_at: intern.created_at,
+          },
           stats: {
             totalUpdates: allLogs.length,
             uniqueDays: new Set(allLogs.map((l) => l.log_date)).size,
@@ -441,19 +463,14 @@ export function createApp(dbPath, options = {}) {
           return sendJson(res, 400, { error: "Please enter the work done." });
         }
 
-        const enteredAt = getLocalIsoTimestamp(now);
-        const result = db
-          .prepare(
-            `INSERT INTO daily_logs (intern_id, log_date, today_task, work_done, blockages, entered_at)
-             VALUES (?, ?, ?, ?, ?, ?)`
-          )
-          .run(session.userId, logDate, todayTask, workDone, blockages, enteredAt);
-
-        const inserted = db
-          .prepare(
-            "SELECT id, log_date, today_task, work_done, blockages, entered_at, updated_at FROM daily_logs WHERE id = ?"
-          )
-          .get(Number(result.lastInsertRowid));
+        const inserted = await store.createDailyLog({
+          intern_id: session.userId,
+          log_date: logDate,
+          today_task: todayTask,
+          work_done: workDone,
+          blockages,
+          entered_at: getLocalIsoTimestamp(now),
+        });
 
         return sendJson(res, 201, {
           message: "Daily task, work done, and blockage update saved!",
@@ -461,23 +478,19 @@ export function createApp(dbPath, options = {}) {
         });
       }
 
-      const internUpdateMatch = pathname.match(/^\/api\/intern\/logs\/(\d+)$/);
+      const internUpdateMatch = pathname.match(/^\/api\/intern\/logs\/([A-Za-z0-9_-]+)$/);
       if (method === "PUT" && internUpdateMatch) {
         if (session?.role !== "intern") {
           return sendJson(res, 401, { error: "Intern login required." });
         }
 
-        const logId = Number(internUpdateMatch[1]);
-        const existing = db
-          .prepare(
-            "SELECT id, intern_id, log_date, today_task, work_done, blockages, entered_at, updated_at FROM daily_logs WHERE id = ?"
-          )
-          .get(logId);
+        const logId = internUpdateMatch[1];
+        const existing = await store.findDailyLogById(logId);
 
         if (!existing) {
           return sendJson(res, 404, { error: "Daily log not found." });
         }
-        if (existing.intern_id !== session.userId) {
+        if (existing.intern_id !== String(session.userId)) {
           return sendJson(res, 403, { error: "You can only update your own daily logs." });
         }
 
@@ -502,18 +515,12 @@ export function createApp(dbPath, options = {}) {
           return sendJson(res, 400, { error: "Please enter the work done." });
         }
 
-        const updatedAt = getLocalIsoTimestamp(now);
-        db.prepare(
-          `UPDATE daily_logs
-           SET today_task = ?, work_done = ?, blockages = ?, updated_at = ?
-           WHERE id = ? AND intern_id = ?`
-        ).run(todayTask, workDone, blockages, updatedAt, logId, session.userId);
-
-        const updatedRow = db
-          .prepare(
-            "SELECT id, log_date, today_task, work_done, blockages, entered_at, updated_at FROM daily_logs WHERE id = ?"
-          )
-          .get(logId);
+        const updatedRow = await store.updateDailyLog(logId, session.userId, {
+          today_task: todayTask,
+          work_done: workDone,
+          blockages,
+          updated_at: getLocalIsoTimestamp(now),
+        });
 
         return sendJson(res, 200, {
           message: "Daily log updated (editable until 12:00 AM tomorrow)!",
@@ -527,25 +534,7 @@ export function createApp(dbPath, options = {}) {
           return sendJson(res, 403, { error: "Mentor login is required to view intern records." });
         }
 
-        const rows = db
-          .prepare(
-            `SELECT
-               i.id,
-               i.intern_code,
-               i.full_name,
-               i.track,
-               i.created_at,
-               COUNT(d.id) AS total_logs,
-               MAX(d.entered_at) AS latest_entered_at,
-               MAX(COALESCE(d.updated_at, d.entered_at)) AS last_updated_at,
-               SUM(CASE WHEN TRIM(COALESCE(d.blockages, '')) != '' THEN 1 ELSE 0 END) AS blocker_count
-             FROM interns i
-             LEFT JOIN daily_logs d ON d.intern_id = i.id
-             GROUP BY i.id
-             ORDER BY COALESCE(MAX(COALESCE(d.updated_at, d.entered_at)), i.created_at) DESC, i.full_name ASC`
-          )
-          .all();
-
+        const rows = await store.listInternSummaries();
         const interns = rows.map((r) => {
           const latest = formatDisplayTimestamp(r.latest_entered_at);
           const lastUpdated = formatDisplayTimestamp(r.last_updated_at);
@@ -585,29 +574,19 @@ export function createApp(dbPath, options = {}) {
         });
       }
 
-      const mentorLogsMatch = pathname.match(/^\/api\/mentor\/interns\/(\d+)\/logs$/);
+      const mentorLogsMatch = pathname.match(/^\/api\/mentor\/interns\/([A-Za-z0-9_-]+)\/logs$/);
       if (method === "GET" && mentorLogsMatch) {
         if (session?.role !== "mentor") {
           return sendJson(res, 403, { error: "Mentor login is required to view intern records." });
         }
 
-        const internId = Number(mentorLogsMatch[1]);
-        const intern = db
-          .prepare("SELECT id, intern_code, full_name, track, created_at FROM interns WHERE id = ?")
-          .get(internId);
+        const internId = mentorLogsMatch[1];
+        const intern = await store.findInternById(internId);
         if (!intern) {
           return sendJson(res, 404, { error: "Intern not found." });
         }
 
-        const rawLogs = db
-          .prepare(
-            `SELECT id, log_date, today_task, work_done, blockages, entered_at, updated_at
-             FROM daily_logs
-             WHERE intern_id = ?
-             ORDER BY entered_at DESC, id DESC`
-          )
-          .all(internId);
-
+        const rawLogs = await store.listDailyLogsByIntern(internId);
         const now = nowFn();
         let logs = rawLogs.map((r) => enrichLog(r, now));
         const dateFilter = (url.searchParams.get("date") || "").trim();
@@ -626,7 +605,11 @@ export function createApp(dbPath, options = {}) {
 
         return sendJson(res, 200, {
           intern: {
-            ...intern,
+            id: intern.id,
+            intern_code: intern.intern_code,
+            full_name: intern.full_name,
+            track: intern.track,
+            created_at: intern.created_at,
             joined_display: joined.dateDisplay,
             total_logs: rawLogs.length,
             last_updated_at: lastUpdatedIso,
@@ -637,29 +620,19 @@ export function createApp(dbPath, options = {}) {
         });
       }
 
-      const mentorExportMatch = pathname.match(/^\/api\/mentor\/interns\/(\d+)\/export$/);
+      const mentorExportMatch = pathname.match(/^\/api\/mentor\/interns\/([A-Za-z0-9_-]+)\/export$/);
       if (method === "GET" && mentorExportMatch) {
         if (session?.role !== "mentor") {
           return sendJson(res, 403, { error: "Mentor login is required." });
         }
 
-        const internId = Number(mentorExportMatch[1]);
-        const intern = db
-          .prepare("SELECT intern_code, full_name FROM interns WHERE id = ?")
-          .get(internId);
+        const internId = mentorExportMatch[1];
+        const intern = await store.findInternById(internId);
         if (!intern) {
           return sendJson(res, 404, { error: "Intern not found." });
         }
 
-        const rows = db
-          .prepare(
-            `SELECT log_date, entered_at, updated_at, today_task, work_done, blockages
-             FROM daily_logs
-             WHERE intern_id = ?
-             ORDER BY entered_at DESC, id DESC`
-          )
-          .all(internId);
-
+        const rows = await store.listDailyLogsByIntern(internId);
         const lines = [
           [
             "Intern ID",
@@ -714,10 +687,10 @@ export function createApp(dbPath, options = {}) {
   }
 
   return {
-    db,
+    store,
     handleRequest,
     close() {
-      db.close();
+      return store.close();
     },
   };
 }
