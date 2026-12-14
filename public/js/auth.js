@@ -10,7 +10,7 @@ function activateTab(tabName) {
 }
 
 const initialTab = new URLSearchParams(window.location.search).get("tab");
-if (initialTab && ["intern-login", "intern-register", "mentor-login"].includes(initialTab)) {
+if (initialTab && ["intern-login", "intern-register", "mentor-login", "mentor-register"].includes(initialTab)) {
   activateTab(initialTab);
 }
 
@@ -34,6 +34,11 @@ apiFetch("/api/config")
     const input = document.getElementById("mentor-username-input");
     if (el && cfg.defaultMentorUser) el.textContent = cfg.defaultMentorUser;
     if (input && cfg.defaultMentorUser) input.placeholder = `e.g. ${cfg.defaultMentorUser}`;
+    const inviteField = document.getElementById("invite-code-field");
+    if (inviteField) {
+      inviteField.hidden = !cfg.mentorInviteRequired;
+      inviteField.querySelector("input").required = Boolean(cfg.mentorInviteRequired);
+    }
   })
   .catch(() => {});
 
@@ -82,6 +87,25 @@ document.getElementById("mentor-login-form")?.addEventListener("submit", async (
       body: JSON.stringify({
         username: form.username.value,
         password: form.password.value,
+      }),
+    });
+    window.location.href = res.redirect || "/mentor";
+  } catch (err) {
+    showFlash(flashStack, err.message, "error");
+  }
+});
+
+document.getElementById("mentor-register-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  try {
+    const res = await apiFetch("/api/mentor/register", {
+      method: "POST",
+      body: JSON.stringify({
+        username: form.username.value,
+        fullName: form.fullName.value,
+        password: form.password.value,
+        inviteCode: form.inviteCode.value,
       }),
     });
     window.location.href = res.redirect || "/mentor";

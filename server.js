@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -21,6 +22,7 @@ if (fs.existsSync(ENV_FILE) && typeof process.loadEnvFile === "function") {
 }
 
 const INTERN_CODE_RE = /^[A-Za-z0-9._-]{2,32}$/;
+const MENTOR_USERNAME_RE = /^[A-Za-z0-9._-]{3,32}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const MIME_TYPES = {
@@ -252,6 +254,7 @@ export function createApp(options = {}) {
       if (method === "GET" && pathname === "/api/config") {
         return sendJson(res, 200, {
           defaultMentorUser: process.env.MENTOR_USERNAME || "mentor_admin",
+          mentorInviteRequired: Boolean((process.env.MENTOR_INVITE_CODE || "").trim()),
         });
       }
 
@@ -345,6 +348,83 @@ export function createApp(options = {}) {
           res,
           200,
           { message: "Signed in successfully.", redirect: "/intern" },
+          { "Set-Cookie": buildCookieHeader(req, token) }
+        );
+      }
+
+      if (method === "POST" && pathname === "/api/mentor/register") {
+        const body = await readJsonBody(req);
+        const username = String(body.username || "").trim();
+        const fullName = String(body.fullName || "").trim();
+        const password = String(body.password || "");
+        const inviteCode = String(body.inviteCode || "").trim();
+
+        // If MENTOR_INVITE_CODE is configured, only people who know it can become mentors
+        // (mentors can see every intern's records, so open sign-up is risky in production).
+        const requiredInvite = (process.env.MENTOR_INVITE_CODE || "").trim();
+        if (requiredInvite) {
+          const a = Buffer.from(inviteCode);
+          const b = Buffer.from(requiredInvite);
+          if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+            return sendJson(res, 403, { error: "Invalid mentor invite code." });
+          }
+        }
+
+        if (!MENTOR_USERNAME_RE.test(username)) {
+          return sendJson(res, 400, {
+            error:
+              "Mentor username must be 3–32 characters using only letters, numbers, dots, underscores, or hyphens.",
+          });
+        }
+        if (fullName.length < 2) {
+          return sendJson(res, 400, {
+            error: "Please enter your full name (at least 2 characters).",
+          });
+        }
+        if (password.length < 6) {
+          return sendJson(res, 400, {
+            error: "Mentor password must be at least 6 characters long.",
+          });
+        }
+
+        const existing = await store.findMentorByUsername(username);
+        if (existing) {
+          return sendJson(res, 409, {
+            error: `Mentor username '${username}' is already taken. Please log in or choose another.`,
+          });
+        }
+
+        let created;
+        try {
+          created = await store.createMentor({
+            username,
+            full_name: fullName,
+            password_hash: hashPassword(password),
+            created_at: getLocalIsoTimestamp(nowFn()),
+          });
+        } catch (err) {
+          if (err?.code === 11000) {
+            return sendJson(res, 409, {
+              error: `Mentor username '${username}' is already taken. Please log in or choose another.`,
+            });
+          }
+          throw err;
+        }
+
+        const token = createSessionToken({
+          role: "mentor",
+          userId: created.id,
+          username: created.username,
+          fullName: created.full_name,
+        });
+
+        return sendJson(
+          res,
+          201,
+          {
+            message: `Mentor account '${username}' created!`,
+            redirect: "/mentor",
+          },
           { "Set-Cookie": buildCookieHeader(req, token) }
         );
       }

@@ -60,6 +60,7 @@
           <button type="button" class="tab-btn active" data-tab="intern-login" role="tab">Intern Login</button>
           <button type="button" class="tab-btn" data-tab="intern-register" role="tab">Create Intern ID</button>
           <button type="button" class="tab-btn" data-tab="mentor-login" role="tab">Mentor Login</button>
+          <button type="button" class="tab-btn" data-tab="mentor-register" role="tab">Mentor Sign Up</button>
         </div>
 
         <div id="panel-intern-login" class="tab-panel active">
@@ -120,10 +121,29 @@
             </label>
             <button type="submit" class="btn btn-primary btn-full">Sign In as Mentor</button>
           </form>
-          <div class="info-box">
-            <strong>Default Mentor Credentials:</strong>
-            Username: <code id="default-mentor-user">mentor_admin</code> &middot; Password: <code>Mentor@2026</code>
-          </div>
+         
+        </div>
+
+        <div id="panel-mentor-register" class="tab-panel">
+          <h2>Create Mentor Account</h2>
+          <p class="muted">Register as a mentor to view every intern's profile and daily logs.</p>
+          <form id="mentor-register-form" class="stack-form">
+            <label class="field">
+              <span>Mentor Username</span>
+              <input type="text" name="username" placeholder="e.g. mentor_priya" required minlength="3" maxlength="32" autocomplete="username" />
+              <small class="hint">Letters, numbers, dots, underscores, or hyphens (3–32 chars).</small>
+            </label>
+            <label class="field">
+              <span>Full Name</span>
+              <input type="text" name="fullName" placeholder="e.g. Rahul Verma" required minlength="2" />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input type="password" name="password" placeholder="Minimum 6 characters" required minlength="6" autocomplete="new-password" />
+            </label>
+            
+            <button type="submit" class="btn btn-primary btn-full">Create Mentor Account &amp; Enter</button>
+          </form>
         </div>
       </div>
     </section>

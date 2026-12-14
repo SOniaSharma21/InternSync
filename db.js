@@ -175,6 +175,19 @@ export function createMongoStore(options = {}) {
       return toMentorDto(doc);
     },
 
+    async createMentor({ username, full_name, password_hash, created_at }) {
+      const db = await getDb();
+      const doc = {
+        username,
+        username_lower: username.toLowerCase(),
+        full_name,
+        password_hash,
+        created_at,
+      };
+      const res = await db.collection("mentors").insertOne(doc);
+      return toMentorDto({ ...doc, _id: res.insertedId });
+    },
+
     async createDailyLog({ intern_id, log_date, today_task, work_done, blockages, entered_at }) {
       const db = await getDb();
       const doc = {
@@ -351,6 +364,25 @@ export function createMemoryStore() {
     async findMentorByUsername(username) {
       const target = String(username || "").trim().toLowerCase();
       return mentors.find((m) => m.username.toLowerCase() === target) || null;
+    },
+
+    async createMentor({ username, full_name, password_hash, created_at }) {
+      const existing = await this.findMentorByUsername(username);
+      if (existing) {
+        const err = new Error("Duplicate mentor username");
+        err.code = 11000;
+        throw err;
+      }
+      const doc = {
+        id: nextId(),
+        username,
+        username_lower: username.toLowerCase(),
+        full_name,
+        password_hash,
+        created_at,
+      };
+      mentors.push(doc);
+      return { ...doc };
     },
 
     async createDailyLog({ intern_id, log_date, today_task, work_done, blockages, entered_at }) {
