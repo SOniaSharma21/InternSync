@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intern Workspace — InternSync</title>
+  <link rel="stylesheet" href="/public/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="/intern" class="brand">
+        <span class="brand-mark">IS</span>
+        <span class="brand-text">
+          <strong>InternSync</strong>
+          <small>Daily Tasks &amp; Mentor Oversight</small>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <div class="user-pill">
+          <span class="role-badge role-intern">Intern</span>
+          <strong id="nav-intern-name">Loading...</strong>
+          <code class="id-chip" id="nav-intern-code">—</code>
+        </div>
+        <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">Log Out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="flash-stack" class="flash-stack" role="status" aria-live="polite"></div>
+
+    <section class="page-header">
+      <div>
+        <span class="eyebrow">Intern Daily Workspace</span>
+        <h1 id="welcome-heading">Welcome</h1>
+        <p class="muted" id="intern-subtitle">Loading profile...</p>
+      </div>
+      <div class="stats-row">
+        <div class="stat-card">
+          <span class="stat-label">Total Updates</span>
+          <strong class="stat-value" id="stat-total">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Days Logged</span>
+          <strong class="stat-value" id="stat-days">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">With Blockages</span>
+          <strong class="stat-value stat-warn" id="stat-blockers">0</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="workspace-grid">
+      <div class="card form-card">
+        <div class="card-header">
+          <h2>Submit Daily Update</h2>
+          <p class="muted">Logs are recorded for today and can be updated from 12:00 AM today to 12:00 AM tomorrow.</p>
+        </div>
+        <form id="daily-log-form" class="stack-form">
+          <label class="field">
+            <span>Date (Today Only)</span>
+            <input type="date" id="log-date-input" name="logDate" readonly required />
+            <small class="hint">Submissions are recorded for today; edits stay open until 12:00 AM tonight.</small>
+          </label>
+
+          <label class="field">
+            <span>Task of Today</span>
+            <textarea name="todayTask" rows="3" placeholder="What tasks are planned or assigned for today?" required></textarea>
+          </label>
+
+          <label class="field">
+            <span>Work Done</span>
+            <textarea name="workDone" rows="4" placeholder="Describe the actual progress and tasks you completed..." required></textarea>
+          </label>
+
+          <label class="field">
+            <span>Problems &amp; Blockages</span>
+            <textarea name="blockages" rows="3" placeholder="Any errors, dependencies, or blockers? Leave blank if none."></textarea>
+          </label>
+
+          <button type="submit" class="btn btn-primary btn-full">Save Daily Log</button>
+        </form>
+      </div>
+
+      <div class="card history-card">
+        <div class="card-header history-header">
+          <div>
+            <h2>Full Submission History</h2>
+            <p class="muted">Chronological record of all your past updates.</p>
+          </div>
+          <span class="count-pill" id="shown-count">0 shown</span>
+        </div>
+
+        <form id="history-filter-form" class="filter-bar">
+          <input type="text" id="filter-q" placeholder="Search tasks, work, or blockers..." />
+          <input type="date" id="filter-date" aria-label="Filter by date" />
+          <label class="checkbox-pill">
+            <input type="checkbox" id="filter-blockers" />
+            <span>Blockers only</span>
+          </label>
+          <button type="submit" class="btn btn-secondary btn-sm">Filter</button>
+          <button type="button" id="filter-reset" class="btn btn-ghost btn-sm" hidden>Reset</button>
+        </form>
+
+        <div id="history-container"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/public/js/intern.js"></script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mentor Dashboard — InternSync</title>
+  <link rel="stylesheet" href="/public/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="/mentor" class="brand">
+        <span class="brand-mark">IS</span>
+        <span class="brand-text">
+          <strong>InternSync</strong>
+          <small>Daily Tasks &amp; Mentor Oversight</small>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <div class="user-pill">
+          <span class="role-badge role-mentor">Mentor</span>
+          <strong id="nav-mentor-name">Mentor</strong>
+          <code class="id-chip" id="nav-mentor-username">—</code>
+        </div>
+        <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">Log Out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="flash-stack" class="flash-stack" role="status" aria-live="polite"></div>
+
+    <section class="page-header">
+      <div>
+        <span class="eyebrow">Mentor Oversight Portal</span>
+        <h1>All Intern Records</h1>
+        <p class="muted">Click any intern's name to inspect their exact submission timestamps, daily tasks, work done, and blockages.</p>
+      </div>
+      <div class="stats-row">
+        <div class="stat-card">
+          <span class="stat-label">Registered Interns</span>
+          <strong class="stat-value" id="stat-interns">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Total Daily Logs</span>
+          <strong class="stat-value" id="stat-logs">0</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Logs With Blockages</span>
+          <strong class="stat-value stat-warn" id="stat-blockers">0</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="mentor-grid">
+      <aside class="card intern-sidebar">
+        <div class="card-header">
+          <h2 id="interns-heading">Interns (0)</h2>
+          <p class="muted">Select a name to view records</p>
+        </div>
+
+        <form id="intern-search-form" class="sidebar-search">
+          <input type="text" id="intern-search-input" placeholder="Search name, ID, or track..." />
+          <button type="submit" class="btn btn-secondary btn-sm">Go</button>
+        </form>
+
+        <div id="intern-list-container"></div>
+      </aside>
+
+      <div class="card detail-panel" id="detail-panel">
+        <div class="empty-state large">
+          <div class="empty-icon">&#128203;</div>
+          <h3>Select an Intern</h3>
+          <p class="muted">
+            Click any intern's name from the directory on the left to view their complete record: exact entry date &amp; time, task date, task of today, work done, and blockages.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/public/js/mentor.js"></script>
+</body>
+</html>

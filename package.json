@@ -1,0 +1,11 @@
+{
+  "name": "internsync",
+  "version": "1.0.0",
+  "description": "Intern & Mentor Daily Progress Tracker built with Node.js, Vanilla JavaScript, and SQLite",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "test": "node --no-warnings --test tests/*.test.js"
+  }
+}

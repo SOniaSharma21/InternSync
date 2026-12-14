@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — InternSync</title>
+  <link rel="stylesheet" href="/public/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="/" class="brand">
+        <span class="brand-mark">IS</span>
+        <span class="brand-text">
+          <strong>InternSync</strong>
+          <small>Daily Tasks &amp; Mentor Oversight</small>
+        </span>
+      </a>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="flash-stack" class="flash-stack" role="status" aria-live="polite"></div>
+
+    <section class="auth-layout">
+      <div class="auth-intro">
+        <span class="eyebrow">Intern &amp; Mentor Portal</span>
+        <h1>Track daily progress, completed work, and blockers in one place.</h1>
+        <p class="lead">
+          Interns create their unique ID to log today's tasks, work accomplished, and any blockers while keeping full access to their history. Mentors sign in privately to inspect every intern's complete timestamped logbook.
+        </p>
+
+        <div class="feature-list">
+          <div class="feature-item">
+            <div class="feature-dot">1</div>
+            <div>
+              <strong>Create Intern ID</strong>
+              <p>Register a unique Intern ID and start submitting structured daily updates immediately.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-dot">2</div>
+            <div>
+              <strong>Timestamped History</strong>
+              <p>Every submission records the exact date and time it was entered in SQLite.</p>
+            </div>
+          </div>
+          <div class="feature-item">
+            <div class="feature-dot">3</div>
+            <div>
+              <strong>Dedicated Mentor View</strong>
+              <p>Click any intern's name to review their tasks, completed work, and blockages.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="auth-card card">
+        <div class="tab-bar" role="tablist" aria-label="Portal Access">
+          <button type="button" class="tab-btn active" data-tab="intern-login" role="tab">Intern Login</button>
+          <button type="button" class="tab-btn" data-tab="intern-register" role="tab">Create Intern ID</button>
+          <button type="button" class="tab-btn" data-tab="mentor-login" role="tab">Mentor Login</button>
+        </div>
+
+        <div id="panel-intern-login" class="tab-panel active">
+          <h2>Sign in as Intern</h2>
+          <p class="muted">Enter your Intern ID and password to log today's work or review your history.</p>
+          <form id="intern-login-form" class="stack-form">
+            <label class="field">
+              <span>Intern ID</span>
+              <input type="text" name="internCode" placeholder="e.g. INT-101" required autocomplete="username" />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input type="password" name="password" placeholder="Enter your password" required autocomplete="current-password" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-full">Sign In to Intern Workspace</button>
+          </form>
+        </div>
+
+        <div id="panel-intern-register" class="tab-panel">
+          <h2>Create Your Intern ID</h2>
+          <p class="muted">Choose a unique ID you will use to log in and submit daily reports.</p>
+          <form id="intern-register-form" class="stack-form">
+            <label class="field">
+              <span>Unique Intern ID</span>
+              <div class="input-with-btn">
+                <input type="text" id="reg-intern-code" name="internCode" placeholder="e.g. INT-2026-01" required minlength="2" maxlength="32" />
+                <button type="button" class="btn btn-secondary btn-sm" id="suggest-id-btn">Suggest ID</button>
+              </div>
+              <small class="hint">Letters, numbers, dots, underscores, or hyphens (2–32 chars).</small>
+            </label>
+            <label class="field">
+              <span>Full Name</span>
+              <input type="text" name="fullName" placeholder="e.g. Priya Sharma" required minlength="2" />
+            </label>
+            <label class="field">
+              <span>Track / Department (Optional)</span>
+              <input type="text" name="track" placeholder="e.g. Backend Engineering, UI/UX, Data" />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input type="password" name="password" placeholder="Minimum 4 characters" required minlength="4" autocomplete="new-password" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-full">Create Intern ID &amp; Enter</button>
+          </form>
+        </div>
+
+        <div id="panel-mentor-login" class="tab-panel">
+          <h2>Mentor Unique Login</h2>
+          <p class="muted">Authorized mentor access to inspect all intern profiles and daily logs.</p>
+          <form id="mentor-login-form" class="stack-form">
+            <label class="field">
+              <span>Mentor Username</span>
+              <input type="text" id="mentor-username-input" name="username" placeholder="e.g. mentor_admin" required autocomplete="username" />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input type="password" name="password" placeholder="Enter mentor password" required autocomplete="current-password" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-full">Sign In as Mentor</button>
+          </form>
+          <div class="info-box">
+            <strong>Default Mentor Credentials:</strong>
+            Username: <code id="default-mentor-user">mentor_admin</code> &middot; Password: <code>Mentor@2026</code>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/public/js/auth.js"></script>
+</body>
+</html>
