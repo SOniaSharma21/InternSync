@@ -230,6 +230,96 @@ async function loadInterns() {
   }
 }
 
+const inviteListContainer = document.getElementById("invite-list-container");
+
+function renderInvites(invites) {
+  if (!invites.length) {
+    inviteListContainer.innerHTML = '<p class="muted">No invite codes yet. Generate one above.</p>';
+    return;
+  }
+  const rows = invites
+    .map((inv) => {
+      const joined = inv.interns.length
+        ? inv.interns.map((i) => `${escapeHtml(i.full_name)} (${escapeHtml(i.intern_code)})`).join(", ")
+        : "—";
+      const statusLabel = { active: "Active", used: "Fully used", revoked: "Revoked" }[inv.status];
+      const actions =
+        inv.status === "revoked"
+          ? ""
+          : `<button type="button" class="btn btn-ghost btn-sm" data-revoke="${escapeHtml(inv.id)}">Revoke</button>`;
+      const copy =
+        inv.status === "active"
+          ? `<button type="button" class="btn btn-secondary btn-sm" data-copy="${escapeHtml(inv.code)}">Copy</button>`
+          : "";
+      return `
+        <tr>
+          <td><code class="id-chip">${escapeHtml(inv.code)}</code></td>
+          <td>${escapeHtml(inv.label) || "—"}</td>
+          <td>${inv.uses} / ${inv.max_uses}</td>
+          <td>${escapeHtml(statusLabel)}</td>
+          <td>${joined}</td>
+          <td>${copy} ${actions}</td>
+        </tr>`;
+    })
+    .join("");
+  inviteListContainer.innerHTML = `
+    <div class="records-table-wrap">
+      <table class="records-table">
+        <thead><tr><th>Code</th><th>Label</th><th>Uses</th><th>Status</th><th>Joined</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+
+  inviteListContainer.querySelectorAll("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy);
+        showFlash(flashStack, "Invite code copied.", "success");
+      } catch {
+        showFlash(flashStack, "Could not copy automatically; select the code and copy it.", "error");
+      }
+    });
+  });
+  inviteListContainer.querySelectorAll("[data-revoke]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Revoke this invite code? Interns who already joined are not affected.")) return;
+      try {
+        await apiFetch(`/api/mentor/invites/${btn.dataset.revoke}`, { method: "DELETE" });
+        loadInvites();
+      } catch (err) {
+        showFlash(flashStack, err.message, "error");
+      }
+    });
+  });
+}
+
+async function loadInvites() {
+  try {
+    const data = await apiFetch("/api/mentor/invites");
+    renderInvites(data.invites);
+  } catch (err) {
+    showFlash(flashStack, err.message, "error");
+  }
+}
+
+document.getElementById("invite-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const data = await apiFetch("/api/mentor/invites", {
+      method: "POST",
+      body: JSON.stringify({
+        label: document.getElementById("invite-label").value,
+        maxUses: document.getElementById("invite-max-uses").value,
+      }),
+    });
+    document.getElementById("invite-label").value = "";
+    showFlash(flashStack, `New invite code: ${data.invite.code}`, "success");
+    loadInvites();
+  } catch (err) {
+    showFlash(flashStack, err.message, "error");
+  }
+});
+
 document.getElementById("intern-search-form").addEventListener("submit", (e) => {
   e.preventDefault();
   loadInterns();
@@ -238,3 +328,4 @@ document.getElementById("intern-search-form").addEventListener("submit", (e) => 
 document.getElementById("logout-btn").addEventListener("click", handleLogout);
 
 loadInterns();
+loadInvites();

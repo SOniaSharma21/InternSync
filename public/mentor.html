@@ -33,12 +33,12 @@
     <section class="page-header">
       <div>
         <span class="eyebrow">Mentor Oversight Portal</span>
-        <h1>All Intern Records</h1>
-        <p class="muted">Click any intern's name to inspect their exact submission timestamps, daily tasks, work done, and blockages.</p>
+        <h1>My Interns</h1>
+        <p class="muted">Only interns who joined with one of your invite codes appear here. Click a name to inspect their exact submission timestamps, daily tasks, work done, and blockages.</p>
       </div>
       <div class="stats-row">
         <div class="stat-card">
-          <span class="stat-label">Registered Interns</span>
+          <span class="stat-label">My Interns</span>
           <strong class="stat-value" id="stat-interns">0</strong>
         </div>
         <div class="stat-card">
@@ -50,6 +50,19 @@
           <strong class="stat-value stat-warn" id="stat-blockers">0</strong>
         </div>
       </div>
+    </section>
+
+    <section class="card invite-panel" id="invite-panel">
+      <div class="card-header">
+        <h2>Intern Invite Codes</h2>
+        <p class="muted">Generate a code and give it to an intern. They need it to sign up, and they will then appear only on your dashboard.</p>
+      </div>
+      <form id="invite-form" class="filter-bar">
+        <input type="text" id="invite-label" maxlength="80" placeholder="Label (optional), e.g. Priya – Backend" aria-label="Invite label" />
+        <input type="number" id="invite-max-uses" min="1" max="100" value="1" aria-label="Max uses" title="How many interns can use this code" style="max-width: 6rem" />
+        <button type="submit" class="btn btn-primary btn-sm">Generate Code</button>
+      </form>
+      <div id="invite-list-container"></div>
     </section>
 
     <section class="mentor-grid">
