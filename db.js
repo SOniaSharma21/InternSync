@@ -1,3 +1,4 @@
+import dns from "node:dns";
 import { MongoClient, ObjectId } from "mongodb";
 import { hashPassword } from "./auth.js";
 
@@ -23,7 +24,23 @@ function toInternDto(doc) {
     intern_code: doc.intern_code,
     full_name: doc.full_name,
     track: doc.track || "General",
+    mentor_id: doc.mentor_id ? String(doc.mentor_id) : null,
     password_hash: doc.password_hash,
+    created_at: doc.created_at,
+  };
+}
+
+function toInviteDto(doc) {
+  if (!doc) return null;
+  return {
+    id: String(doc._id ?? doc.id),
+    code: doc.code,
+    mentor_id: String(doc.mentor_id),
+    label: doc.label || "",
+    max_uses: doc.max_uses,
+    uses: doc.uses || 0,
+    revoked: Boolean(doc.revoked),
+    used_by: [...(doc.used_by || [])].map(String),
     created_at: doc.created_at,
   };
 }
@@ -66,6 +83,32 @@ function getDefaultMentorSeed() {
   };
 }
 
+async function connectMongoWithDnsFallback(uri) {
+  const client = new MongoClient(uri, {
+    maxPoolSize: 10,
+    serverSelectionTimeoutMS: 8000,
+  });
+  try {
+    await client.connect();
+    return client;
+  } catch (err) {
+    await client.close().catch(() => {});
+    const isSrvLookupFailure =
+      uri.startsWith("mongodb+srv://") &&
+      (err?.code === "ECONNREFUSED" || /querySrv/i.test(err?.message || ""));
+    if (!isSrvLookupFailure) throw err;
+
+    // Windows/ISP DNS resolvers often refuse SRV queries; retry once with public DNS.
+    dns.setServers(["8.8.8.8", "1.1.1.1"]);
+    const retryClient = new MongoClient(uri, {
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 8000,
+    });
+    await retryClient.connect();
+    return retryClient;
+  }
+}
+
 /**
  * Create a MongoDB-backed store using cached connections for serverless environments (e.g. Vercel).
  */
@@ -92,18 +135,18 @@ export function createMongoStore(options = {}) {
       let cached = globalThis.__internsyncMongoClients.get(cacheKey);
 
       if (!cached) {
-        const client = new MongoClient(uri, {
-          maxPoolSize: 10,
-          serverSelectionTimeoutMS: 8000,
-        });
-        await client.connect();
+        const client = await connectMongoWithDnsFallback(uri);
         const db = client.db(dbName);
 
         const interns = db.collection("interns");
         const mentors = db.collection("mentors");
         const dailyLogs = db.collection("daily_logs");
+        const inviteCodes = db.collection("invite_codes");
 
         await Promise.all([
+          inviteCodes.createIndex({ code: 1 }, { unique: true }),
+          inviteCodes.createIndex({ mentor_id: 1 }),
+          interns.createIndex({ mentor_id: 1 }),
           interns.createIndex({ intern_code_lower: 1 }, { unique: true }),
           mentors.createIndex({ username_lower: 1 }, { unique: true }),
           dailyLogs.createIndex({ intern_id: 1, entered_at: -1 }),
@@ -153,13 +196,15 @@ export function createMongoStore(options = {}) {
       return toInternDto(doc);
     },
 
-    async createIntern({ intern_code, full_name, track, password_hash, created_at }) {
+    async createIntern({ intern_code, full_name, track, password_hash, created_at, mentor_id }) {
+      if (!mentor_id) throw new Error("An intern must belong to a mentor.");
       const db = await getDb();
       const doc = {
         intern_code,
         intern_code_lower: intern_code.toLowerCase(),
         full_name,
         track: track || "General",
+        mentor_id: String(mentor_id),
         password_hash,
         created_at,
       };
@@ -186,6 +231,76 @@ export function createMongoStore(options = {}) {
       };
       const res = await db.collection("mentors").insertOne(doc);
       return toMentorDto({ ...doc, _id: res.insertedId });
+    },
+
+    async createInviteCode({ code, mentor_id, label, max_uses, created_at }) {
+      const db = await getDb();
+      const doc = {
+        code,
+        mentor_id: String(mentor_id),
+        label: label || "",
+        max_uses,
+        uses: 0,
+        revoked: false,
+        used_by: [],
+        created_at,
+      };
+      const res = await db.collection("invite_codes").insertOne(doc);
+      return toInviteDto({ ...doc, _id: res.insertedId });
+    },
+
+    async findInviteCode(code) {
+      const db = await getDb();
+      return toInviteDto(await db.collection("invite_codes").findOne({ code }));
+    },
+
+    async listInviteCodesByMentor(mentorId) {
+      const db = await getDb();
+      const docs = await db
+        .collection("invite_codes")
+        .find({ mentor_id: String(mentorId) })
+        .sort({ created_at: -1, _id: -1 })
+        .toArray();
+      return docs.map(toInviteDto);
+    },
+
+    // Atomically claims one use; returns null if the code is unknown, revoked, or used up.
+    async consumeInviteCode(code) {
+      const db = await getDb();
+      const updated = await db.collection("invite_codes").findOneAndUpdate(
+        { code, revoked: false, $expr: { $lt: ["$uses", "$max_uses"] } },
+        { $inc: { uses: 1 } },
+        { returnDocument: "after" }
+      );
+      return toInviteDto(updated);
+    },
+
+    async recordInviteUse(inviteId, internId) {
+      const oid = parseObjectId(inviteId);
+      if (!oid) return;
+      const db = await getDb();
+      await db.collection("invite_codes").updateOne({ _id: oid }, { $push: { used_by: String(internId) } });
+    },
+
+    async releaseInviteCode(inviteId) {
+      const oid = parseObjectId(inviteId);
+      if (!oid) return;
+      const db = await getDb();
+      await db.collection("invite_codes").updateOne({ _id: oid, uses: { $gt: 0 } }, { $inc: { uses: -1 } });
+    },
+
+    async revokeInviteCode(inviteId, mentorId) {
+      const oid = parseObjectId(inviteId);
+      if (!oid) return null;
+      const db = await getDb();
+      const updated = await db
+        .collection("invite_codes")
+        .findOneAndUpdate(
+          { _id: oid, mentor_id: String(mentorId) },
+          { $set: { revoked: true } },
+          { returnDocument: "after" }
+        );
+      return toInviteDto(updated);
     },
 
     async createDailyLog({ intern_id, log_date, today_task, work_done, blockages, entered_at }) {
@@ -240,10 +355,10 @@ export function createMongoStore(options = {}) {
       return docs.map(toLogDto);
     },
 
-    async listInternSummaries() {
+    async listInternSummaries(mentorId) {
       const db = await getDb();
       const [internDocs, logAgg] = await Promise.all([
-        db.collection("interns").find({}).toArray(),
+        db.collection("interns").find({ mentor_id: String(mentorId) }).toArray(),
         db
           .collection("daily_logs")
           .aggregate([
@@ -321,6 +436,7 @@ export function createMemoryStore() {
   const interns = [];
   const mentors = [];
   const dailyLogs = [];
+  const inviteCodes = [];
 
   const seed = getDefaultMentorSeed();
   mentors.push({
@@ -342,7 +458,8 @@ export function createMemoryStore() {
       return interns.find((i) => i.id === String(id)) || null;
     },
 
-    async createIntern({ intern_code, full_name, track, password_hash, created_at }) {
+    async createIntern({ intern_code, full_name, track, password_hash, created_at, mentor_id }) {
+      if (!mentor_id) throw new Error("An intern must belong to a mentor.");
       const existing = await this.findInternByCode(intern_code);
       if (existing) {
         const err = new Error("Duplicate intern_code");
@@ -354,6 +471,7 @@ export function createMemoryStore() {
         intern_code,
         full_name,
         track: track || "General",
+        mentor_id: String(mentor_id),
         password_hash,
         created_at,
       };
@@ -383,6 +501,62 @@ export function createMemoryStore() {
       };
       mentors.push(doc);
       return { ...doc };
+    },
+
+    async createInviteCode({ code, mentor_id, label, max_uses, created_at }) {
+      if (inviteCodes.some((c) => c.code === code)) {
+        const err = new Error("Duplicate invite code");
+        err.code = 11000;
+        throw err;
+      }
+      const doc = {
+        id: nextId(),
+        code,
+        mentor_id: String(mentor_id),
+        label: label || "",
+        max_uses,
+        uses: 0,
+        revoked: false,
+        used_by: [],
+        created_at,
+      };
+      inviteCodes.push(doc);
+      return toInviteDto(doc);
+    },
+
+    async findInviteCode(code) {
+      return toInviteDto(inviteCodes.find((c) => c.code === code));
+    },
+
+    async listInviteCodesByMentor(mentorId) {
+      return inviteCodes
+        .filter((c) => c.mentor_id === String(mentorId))
+        .reverse()
+        .map(toInviteDto);
+    },
+
+    async consumeInviteCode(code) {
+      const c = inviteCodes.find((x) => x.code === code);
+      if (!c || c.revoked || c.uses >= c.max_uses) return null;
+      c.uses += 1;
+      return toInviteDto(c);
+    },
+
+    async recordInviteUse(inviteId, internId) {
+      const c = inviteCodes.find((x) => x.id === String(inviteId));
+      if (c) c.used_by.push(String(internId));
+    },
+
+    async releaseInviteCode(inviteId) {
+      const c = inviteCodes.find((x) => x.id === String(inviteId));
+      if (c && c.uses > 0) c.uses -= 1;
+    },
+
+    async revokeInviteCode(inviteId, mentorId) {
+      const c = inviteCodes.find((x) => x.id === String(inviteId) && x.mentor_id === String(mentorId));
+      if (!c) return null;
+      c.revoked = true;
+      return toInviteDto(c);
     },
 
     async createDailyLog({ intern_id, log_date, today_task, work_done, blockages, entered_at }) {
@@ -429,8 +603,9 @@ export function createMemoryStore() {
         .map((l) => ({ ...l }));
     },
 
-    async listInternSummaries() {
+    async listInternSummaries(mentorId) {
       return interns
+        .filter((intern) => intern.mentor_id === String(mentorId))
         .map((intern) => {
           const logs = dailyLogs.filter((l) => l.intern_id === intern.id);
           const latestEnteredAt = logs.reduce(

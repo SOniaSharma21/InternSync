@@ -36,6 +36,9 @@ export function showFlash(container, message, type = "success") {
       container.innerHTML = "";
     });
   }
+  if (type === "error" && typeof container.scrollIntoView === "function") {
+    container.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
 }
 
 export async function handleLogout() {

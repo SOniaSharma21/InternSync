@@ -92,6 +92,11 @@
               <small class="hint">Letters, numbers, dots, underscores, or hyphens (2–32 chars).</small>
             </label>
             <label class="field">
+              <span>Invite Code from Your Mentor</span>
+              <input type="text" name="inviteCode" placeholder="e.g. INV-ABCD-EFGH-JKMN" required autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <small class="hint">Ask your mentor to generate a code for you. Your records will be visible only to that mentor.</small>
+            </label>
+            <label class="field">
               <span>Full Name</span>
               <input type="text" name="fullName" placeholder="e.g. Priya Sharma" required minlength="2" />
             </label>
@@ -126,7 +131,7 @@
 
         <div id="panel-mentor-register" class="tab-panel">
           <h2>Create Mentor Account</h2>
-          <p class="muted">Register as a mentor to view every intern's profile and daily logs.</p>
+          <p class="muted">Mentor accounts are invite-only. Enter the invite code from your administrator to register.</p>
           <form id="mentor-register-form" class="stack-form">
             <label class="field">
               <span>Mentor Username</span>
@@ -141,7 +146,10 @@
               <span>Password</span>
               <input type="password" name="password" placeholder="Minimum 6 characters" required minlength="6" autocomplete="new-password" />
             </label>
-            
+            <label class="field" id="invite-code-field">
+              <span>Mentor Invite Code</span>
+              <input type="password" name="inviteCode" placeholder="Provided by your administrator" required autocomplete="off" />
+            </label>
             <button type="submit" class="btn btn-primary btn-full">Create Mentor Account &amp; Enter</button>
           </form>
         </div>

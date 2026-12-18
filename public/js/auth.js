@@ -34,11 +34,6 @@ apiFetch("/api/config")
     const input = document.getElementById("mentor-username-input");
     if (el && cfg.defaultMentorUser) el.textContent = cfg.defaultMentorUser;
     if (input && cfg.defaultMentorUser) input.placeholder = `e.g. ${cfg.defaultMentorUser}`;
-    const inviteField = document.getElementById("invite-code-field");
-    if (inviteField) {
-      inviteField.hidden = !cfg.mentorInviteRequired;
-      inviteField.querySelector("input").required = Boolean(cfg.mentorInviteRequired);
-    }
   })
   .catch(() => {});
 
@@ -67,6 +62,7 @@ document.getElementById("intern-register-form")?.addEventListener("submit", asyn
       method: "POST",
       body: JSON.stringify({
         internCode: form.internCode.value,
+        inviteCode: form.inviteCode.value,
         fullName: form.fullName.value,
         track: form.track.value,
         password: form.password.value,
