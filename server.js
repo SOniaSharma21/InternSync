@@ -7,6 +7,7 @@ import {
   SESSION_COOKIE_NAME,
   createSessionToken,
   hashPassword,
+  normalizeEmail,
   parseCookies,
   verifyPassword,
   verifySessionToken,
@@ -306,6 +307,7 @@ export function createApp(options = {}) {
         const body = await readJsonBody(req);
         const internCode = String(body.internCode || "").trim();
         const fullName = String(body.fullName || "").trim();
+        const email = normalizeEmail(body.email);
         const track = String(body.track || "").trim() || "General";
         const password = String(body.password || "");
 
@@ -327,6 +329,9 @@ export function createApp(options = {}) {
           return sendJson(res, 400, {
             error: "Please enter your full name (at least 2 characters).",
           });
+        }
+        if (!email) {
+          return sendJson(res, 400, { error: "Please enter a valid email address." });
         }
         if (password.length < 4) {
           return sendJson(res, 400, {
@@ -353,6 +358,7 @@ export function createApp(options = {}) {
           created = await store.createIntern({
             intern_code: internCode,
             full_name: fullName,
+            email,
             track,
             password_hash: hashPassword(password),
             created_at: createdAt,
@@ -417,6 +423,7 @@ export function createApp(options = {}) {
         const body = await readJsonBody(req);
         const username = String(body.username || "").trim();
         const fullName = String(body.fullName || "").trim();
+        const email = normalizeEmail(body.email);
         const password = String(body.password || "");
         const inviteCode = String(body.inviteCode || "").trim();
 
@@ -440,6 +447,9 @@ export function createApp(options = {}) {
             error: "Please enter your full name (at least 2 characters).",
           });
         }
+        if (!email) {
+          return sendJson(res, 400, { error: "Please enter a valid email address." });
+        }
         if (password.length < 6) {
           return sendJson(res, 400, {
             error: "Mentor password must be at least 6 characters long.",
@@ -458,6 +468,7 @@ export function createApp(options = {}) {
           created = await store.createMentor({
             username,
             full_name: fullName,
+            email,
             password_hash: hashPassword(password),
             created_at: getLocalIsoTimestamp(nowFn()),
           });
@@ -814,6 +825,7 @@ export function createApp(options = {}) {
             id: intern.id,
             intern_code: intern.intern_code,
             full_name: intern.full_name,
+            email: intern.email,
             track: intern.track,
             created_at: intern.created_at,
             joined_display: joined.dateDisplay,

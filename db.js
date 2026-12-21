@@ -1,4 +1,3 @@
-import dns from "node:dns";
 import { MongoClient, ObjectId } from "mongodb";
 import { hashPassword } from "./auth.js";
 
@@ -23,6 +22,7 @@ function toInternDto(doc) {
     id: String(doc._id),
     intern_code: doc.intern_code,
     full_name: doc.full_name,
+    email: doc.email || "",
     track: doc.track || "General",
     mentor_id: doc.mentor_id ? String(doc.mentor_id) : null,
     password_hash: doc.password_hash,
@@ -51,6 +51,7 @@ function toMentorDto(doc) {
     id: String(doc._id),
     username: doc.username,
     full_name: doc.full_name,
+    email: doc.email || "",
     password_hash: doc.password_hash,
     created_at: doc.created_at,
   };
@@ -80,33 +81,8 @@ function getDefaultMentorSeed() {
     username: (process.env.MENTOR_USERNAME || "mentor_admin").trim(),
     password: process.env.MENTOR_PASSWORD || "Mentor@2026",
     fullName: (process.env.MENTOR_NAME || "Lead Mentor").trim(),
+    email: (process.env.MENTOR_EMAIL || "").trim().toLowerCase(),
   };
-}
-
-async function connectMongoWithDnsFallback(uri) {
-  const client = new MongoClient(uri, {
-    maxPoolSize: 10,
-    serverSelectionTimeoutMS: 8000,
-  });
-  try {
-    await client.connect();
-    return client;
-  } catch (err) {
-    await client.close().catch(() => {});
-    const isSrvLookupFailure =
-      uri.startsWith("mongodb+srv://") &&
-      (err?.code === "ECONNREFUSED" || /querySrv/i.test(err?.message || ""));
-    if (!isSrvLookupFailure) throw err;
-
-    // Windows/ISP DNS resolvers often refuse SRV queries; retry once with public DNS.
-    dns.setServers(["8.8.8.8", "1.1.1.1"]);
-    const retryClient = new MongoClient(uri, {
-      maxPoolSize: 10,
-      serverSelectionTimeoutMS: 8000,
-    });
-    await retryClient.connect();
-    return retryClient;
-  }
 }
 
 /**
@@ -135,7 +111,11 @@ export function createMongoStore(options = {}) {
       let cached = globalThis.__internsyncMongoClients.get(cacheKey);
 
       if (!cached) {
-        const client = await connectMongoWithDnsFallback(uri);
+        const client = new MongoClient(uri, {
+          maxPoolSize: 10,
+          serverSelectionTimeoutMS: 8000,
+        });
+        await client.connect();
         const db = client.db(dbName);
 
         const interns = db.collection("interns");
@@ -161,6 +141,7 @@ export function createMongoStore(options = {}) {
             username: seed.username,
             username_lower: seed.username.toLowerCase(),
             full_name: seed.fullName,
+            email: seed.email,
             password_hash: hashPassword(seed.password),
             created_at: getLocalIsoTimestamp(),
           });
@@ -196,13 +177,14 @@ export function createMongoStore(options = {}) {
       return toInternDto(doc);
     },
 
-    async createIntern({ intern_code, full_name, track, password_hash, created_at, mentor_id }) {
+    async createIntern({ intern_code, full_name, email, track, password_hash, created_at, mentor_id }) {
       if (!mentor_id) throw new Error("An intern must belong to a mentor.");
       const db = await getDb();
       const doc = {
         intern_code,
         intern_code_lower: intern_code.toLowerCase(),
         full_name,
+        email: email || "",
         track: track || "General",
         mentor_id: String(mentor_id),
         password_hash,
@@ -220,12 +202,13 @@ export function createMongoStore(options = {}) {
       return toMentorDto(doc);
     },
 
-    async createMentor({ username, full_name, password_hash, created_at }) {
+    async createMentor({ username, full_name, email, password_hash, created_at }) {
       const db = await getDb();
       const doc = {
         username,
         username_lower: username.toLowerCase(),
         full_name,
+        email: email || "",
         password_hash,
         created_at,
       };
@@ -396,6 +379,7 @@ export function createMongoStore(options = {}) {
             id,
             intern_code: doc.intern_code,
             full_name: doc.full_name,
+            email: doc.email || "",
             track: doc.track || "General",
             created_at: doc.created_at,
             total_logs: stats?.total_logs || 0,
@@ -444,6 +428,7 @@ export function createMemoryStore() {
     username: seed.username,
     username_lower: seed.username.toLowerCase(),
     full_name: seed.fullName,
+    email: seed.email,
     password_hash: hashPassword(seed.password),
     created_at: getLocalIsoTimestamp(),
   });
@@ -458,7 +443,7 @@ export function createMemoryStore() {
       return interns.find((i) => i.id === String(id)) || null;
     },
 
-    async createIntern({ intern_code, full_name, track, password_hash, created_at, mentor_id }) {
+    async createIntern({ intern_code, full_name, email, track, password_hash, created_at, mentor_id }) {
       if (!mentor_id) throw new Error("An intern must belong to a mentor.");
       const existing = await this.findInternByCode(intern_code);
       if (existing) {
@@ -470,6 +455,7 @@ export function createMemoryStore() {
         id: nextId(),
         intern_code,
         full_name,
+        email: email || "",
         track: track || "General",
         mentor_id: String(mentor_id),
         password_hash,
@@ -484,7 +470,7 @@ export function createMemoryStore() {
       return mentors.find((m) => m.username.toLowerCase() === target) || null;
     },
 
-    async createMentor({ username, full_name, password_hash, created_at }) {
+    async createMentor({ username, full_name, email, password_hash, created_at }) {
       const existing = await this.findMentorByUsername(username);
       if (existing) {
         const err = new Error("Duplicate mentor username");
@@ -496,6 +482,7 @@ export function createMemoryStore() {
         username,
         username_lower: username.toLowerCase(),
         full_name,
+        email: email || "",
         password_hash,
         created_at,
       };
@@ -622,6 +609,7 @@ export function createMemoryStore() {
             id: intern.id,
             intern_code: intern.intern_code,
             full_name: intern.full_name,
+            email: intern.email,
             track: intern.track,
             created_at: intern.created_at,
             total_logs: logs.length,
