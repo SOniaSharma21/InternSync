@@ -289,7 +289,7 @@ code {
   gap: 0.35rem;
 }
 
-.field > span {
+.field>span {
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--ink);
@@ -298,6 +298,7 @@ code {
 input[type="text"],
 input[type="password"],
 input[type="date"],
+input[type="email"],
 textarea {
   width: 100%;
   padding: 0.62rem 0.8rem;
@@ -433,7 +434,7 @@ textarea {
   font-size: 1.3rem;
 }
 
-.tab-panel > .muted {
+.tab-panel>.muted {
   margin-bottom: 1.2rem;
 }
 
@@ -916,6 +917,7 @@ input[readonly] {
 }
 
 @media (max-width: 980px) {
+
   .auth-layout,
   .workspace-grid,
   .mentor-grid {
@@ -925,4 +927,29 @@ input[readonly] {
   .log-sections {
     grid-template-columns: 1fr;
   }
+}
+
+.password-wrap {
+  position: relative;
+}
+
+.password-wrap input {
+  padding-right: 2.8rem;
+}
+
+.eye-btn {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+
+.field-error {
+  color: #c62828;
+  font-size: 0.85rem;
+  font-weight: 600;
 }

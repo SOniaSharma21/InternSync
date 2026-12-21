@@ -5,6 +5,16 @@ const SESSION_SECRET =
 export const SESSION_COOKIE_NAME = "internsync_session";
 
 /**
+ * Trim and lowercase an email address. Returns null if it is not a valid-looking address.
+ */
+export function normalizeEmail(value) {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  return email;
+}
+
+/**
  * Hash a plaintext password with a random 16-byte salt using scrypt.
  */
 export function hashPassword(password) {

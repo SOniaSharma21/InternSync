@@ -35,7 +35,45 @@ apiFetch("/api/config")
     if (el && cfg.defaultMentorUser) el.textContent = cfg.defaultMentorUser;
     if (input && cfg.defaultMentorUser) input.placeholder = `e.g. ${cfg.defaultMentorUser}`;
   })
-  .catch(() => {});
+  .catch(() => { });
+
+// Eye button on every password box
+document.querySelectorAll('input[type="password"]').forEach((input) => {
+  const wrap = document.createElement("div");
+  wrap.className = "password-wrap";
+  input.before(wrap);
+
+  const eye = document.createElement("button");
+  eye.type = "button";
+  eye.className = "eye-btn";
+  eye.textContent = "🔒";
+  eye.setAttribute("aria-label", "Show password");
+  eye.addEventListener("click", () => {
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    eye.textContent = show ? "🔓" : "🔒";
+    eye.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  });
+
+  wrap.append(input, eye);
+});
+
+// Red message under the invite code box
+function clearInviteError(form) {
+  form.querySelector(".field-error")?.remove();
+}
+
+function showInviteError(form, message) {
+  clearInviteError(form);
+  const input = form.inviteCode;
+  const error = document.createElement("small");
+  error.className = "field-error";
+  error.setAttribute("role", "alert");
+  error.textContent = message;
+  (input.closest(".password-wrap") || input).after(error);
+  input.addEventListener("input", () => clearInviteError(form), { once: true });
+  input.focus();
+}
 
 document.getElementById("intern-login-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -57,6 +95,7 @@ document.getElementById("intern-login-form")?.addEventListener("submit", async (
 document.getElementById("intern-register-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
+  clearInviteError(form);
   try {
     const res = await apiFetch("/api/intern/register", {
       method: "POST",
@@ -64,13 +103,18 @@ document.getElementById("intern-register-form")?.addEventListener("submit", asyn
         internCode: form.internCode.value,
         inviteCode: form.inviteCode.value,
         fullName: form.fullName.value,
+        email: form.email.value,
         track: form.track.value,
         password: form.password.value,
       }),
     });
     window.location.href = res.redirect || "/intern";
   } catch (err) {
-    showFlash(flashStack, err.message, "error");
+    if (/invite/i.test(err.message)) {
+      showInviteError(form, err.message);
+    } else {
+      showFlash(flashStack, err.message, "error");
+    }
   }
 });
 
@@ -94,18 +138,24 @@ document.getElementById("mentor-login-form")?.addEventListener("submit", async (
 document.getElementById("mentor-register-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
+  clearInviteError(form);
   try {
     const res = await apiFetch("/api/mentor/register", {
       method: "POST",
       body: JSON.stringify({
         username: form.username.value,
         fullName: form.fullName.value,
+        email: form.email.value,
         password: form.password.value,
         inviteCode: form.inviteCode.value,
       }),
     });
     window.location.href = res.redirect || "/mentor";
   } catch (err) {
-    showFlash(flashStack, err.message, "error");
+    if (/invite/i.test(err.message)) {
+      showInviteError(form, err.message);
+    } else {
+      showFlash(flashStack, err.message, "error");
+    }
   }
 });
