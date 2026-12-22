@@ -44,16 +44,6 @@ npm start
 ```
 
 
-## Deploying to Vercel
 
-1. Push this repository to GitHub.
-2. Import the repository in Vercel.
-3. Add the environment variables from `.env.example` (`MONGODB_URI`, `MONGODB_DB_NAME`, `SESSION_SECRET`, and optionally `MENTOR_USERNAME`, `MENTOR_PASSWORD`, `MENTOR_NAME`) in Vercel Project Settings.
-4. Deploy — Vercel uses `vercel.json` and `api/index.js`.
 
-## Running Tests
-
-```powershell
-npm test
-```
-**live link** : https://internsync-1.onrender.com/
+**live link** :https://internsync-1.onrender.com/
