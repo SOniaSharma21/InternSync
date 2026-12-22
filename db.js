@@ -76,10 +76,19 @@ function parseObjectId(id) {
   return new ObjectId(id);
 }
 
-function getDefaultMentorSeed() {
+/**
+ * The first mentor account, or null when MENTOR_PASSWORD is not set.
+ * There is deliberately no default password.
+ */
+function getFirstMentorSeed() {
+  const password = process.env.MENTOR_PASSWORD || "";
+  if (!password.trim()) return null;
+  if (password.length < 6) {
+    throw new Error("MENTOR_PASSWORD must be at least 6 characters long.");
+  }
   return {
     username: (process.env.MENTOR_USERNAME || "mentor_admin").trim(),
-    password: process.env.MENTOR_PASSWORD || "Mentor@2026",
+    password,
     fullName: (process.env.MENTOR_NAME || "Lead Mentor").trim(),
     email: (process.env.MENTOR_EMAIL || "").trim().toLowerCase(),
   };
@@ -132,19 +141,20 @@ export function createMongoStore(options = {}) {
           dailyLogs.createIndex({ intern_id: 1, entered_at: -1 }),
         ]);
 
-        const seed = getDefaultMentorSeed();
-        const existingMentor = await mentors.findOne({
-          username_lower: seed.username.toLowerCase(),
-        });
-        if (!existingMentor) {
-          await mentors.insertOne({
-            username: seed.username,
-            username_lower: seed.username.toLowerCase(),
-            full_name: seed.fullName,
-            email: seed.email,
-            password_hash: hashPassword(seed.password),
-            created_at: getLocalIsoTimestamp(),
-          });
+        const seed = getFirstMentorSeed();
+        if (seed && (await mentors.countDocuments({}, { limit: 1 })) === 0) {
+          try {
+            await mentors.insertOne({
+              username: seed.username,
+              username_lower: seed.username.toLowerCase(),
+              full_name: seed.fullName,
+              email: seed.email,
+              password_hash: hashPassword(seed.password),
+              created_at: getLocalIsoTimestamp(),
+            });
+          } catch (err) {
+            if (err?.code !== 11000) throw err; // Another instance created it first.
+          }
         }
 
         cached = { client, db };
@@ -422,16 +432,18 @@ export function createMemoryStore() {
   const dailyLogs = [];
   const inviteCodes = [];
 
-  const seed = getDefaultMentorSeed();
-  mentors.push({
-    id: nextId(),
-    username: seed.username,
-    username_lower: seed.username.toLowerCase(),
-    full_name: seed.fullName,
-    email: seed.email,
-    password_hash: hashPassword(seed.password),
-    created_at: getLocalIsoTimestamp(),
-  });
+  const seed = getFirstMentorSeed();
+  if (seed) {
+    mentors.push({
+      id: nextId(),
+      username: seed.username,
+      username_lower: seed.username.toLowerCase(),
+      full_name: seed.fullName,
+      email: seed.email,
+      password_hash: hashPassword(seed.password),
+      created_at: getLocalIsoTimestamp(),
+    });
+  }
 
   return {
     async findInternByCode(internCode) {

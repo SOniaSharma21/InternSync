@@ -28,15 +28,6 @@ if (suggestBtn && codeInput) {
   });
 }
 
-apiFetch("/api/config")
-  .then((cfg) => {
-    const el = document.getElementById("default-mentor-user");
-    const input = document.getElementById("mentor-username-input");
-    if (el && cfg.defaultMentorUser) el.textContent = cfg.defaultMentorUser;
-    if (input && cfg.defaultMentorUser) input.placeholder = `e.g. ${cfg.defaultMentorUser}`;
-  })
-  .catch(() => { });
-
 // Eye button on every password box
 document.querySelectorAll('input[type="password"]').forEach((input) => {
   const wrap = document.createElement("div");

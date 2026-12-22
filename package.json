@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --import ./tests/setup.js --test tests/*.test.js"
   },
   "dependencies": {
     "mongodb": "^7.10.0"

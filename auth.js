@@ -1,8 +1,20 @@
 import crypto from "node:crypto";
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET || "dev-intern-mentor-js-secret-change-in-prod";
 export const SESSION_COOKIE_NAME = "internsync_session";
+
+/**
+ * Read at call time, not at import time, so a value loaded from .env is seen.
+ * There is no fallback: a secret in the source would let anyone forge a session.
+ */
+export function getSessionSecret() {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || !secret.trim()) {
+    throw new Error(
+      "SESSION_SECRET environment variable is required. Set it in .env locally or in your host's environment variables."
+    );
+  }
+  return secret;
+}
 
 /**
  * Trim and lowercase an email address. Returns null if it is not a valid-looking address.
@@ -45,7 +57,7 @@ export function createSessionToken(payload) {
   };
   const encoded = Buffer.from(JSON.stringify(data), "utf8").toString("base64url");
   const sig = crypto
-    .createHmac("sha256", SESSION_SECRET)
+    .createHmac("sha256", getSessionSecret())
     .update(encoded)
     .digest("base64url");
   return `${encoded}.${sig}`;
@@ -60,7 +72,7 @@ export function verifySessionToken(token) {
   if (!encoded || !sig) return null;
 
   const expectedSig = crypto
-    .createHmac("sha256", SESSION_SECRET)
+    .createHmac("sha256", getSessionSecret())
     .update(encoded)
     .digest("base64url");
 

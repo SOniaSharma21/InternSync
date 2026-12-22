@@ -70,11 +70,11 @@ export function createTestClient(app) {
 
 /**
  * Sign in as a mentor on a fresh client and issue an intern invite code.
- * Defaults to the seeded mentor (mentor_admin / Mentor@2026).
+ * Defaults to the seeded mentor (see tests/setup.js).
  */
 export async function issueInvite(
   app,
-  { username = "mentor_admin", password = "Mentor@2026", maxUses, label } = {}
+  { username = "mentor_admin", password = process.env.MENTOR_PASSWORD, maxUses, label } = {}
 ) {
   const mentorClient = createTestClient(app);
   const login = await mentorClient.post("/api/mentor/login", { username, password });
