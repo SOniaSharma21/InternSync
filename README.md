@@ -18,7 +18,7 @@ A full-stack **Node.js + Vanilla JavaScript + MongoDB** web application ready fo
   - Automatic capture of exact submission date and time (`entered_at`) and update timestamp (`updated_at`) in MongoDB.
   - View **full submission history** with search, date filter, and blockers-only filter.
 - **Mentor Role**:
-  - Dedicated **unique Mentor login** (`mentor_admin` / `Mentor@2026` by default, configurable via `MENTOR_USERNAME`, `MENTOR_PASSWORD`, and `MENTOR_NAME` environment variables).
+  - Dedicated unique mentor code so that only specific users who are having mentor code login as mentor
   - Browse the **list of all interns** and click any intern's name to view their complete records:
     - Entered Date & Time
     - Last Updated Date & Time
