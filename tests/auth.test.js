@@ -11,13 +11,9 @@ async function withApp(opts, fn) {
   const mentor = "mentor" in opts ? opts.mentor : MENTOR_CODE;
   const saved = {
     m: process.env.MENTOR_INVITE_CODE,
-    u: process.env.MENTOR_USERNAME,
-    p: process.env.MENTOR_PASSWORD,
   };
   const set = (k, v) => (v === undefined ? delete process.env[k] : (process.env[k] = v));
   set("MENTOR_INVITE_CODE", mentor);
-  delete process.env.MENTOR_USERNAME;
-  delete process.env.MENTOR_PASSWORD;
 
   const app = createApp({ store: createMemoryStore() });
   const client = createTestClient(app);
@@ -26,8 +22,6 @@ async function withApp(opts, fn) {
   } finally {
     await app.close();
     set("MENTOR_INVITE_CODE", saved.m);
-    set("MENTOR_USERNAME", saved.u);
-    set("MENTOR_PASSWORD", saved.p);
   }
 }
 
@@ -135,7 +129,7 @@ test("intern sign-up still validates ID, name, and password when the code is val
     assert.equal((await client.post("/api/intern/register", internBody(code, { internCode: "bad id!" }))).status, 400);
     assert.equal((await client.post("/api/intern/register", internBody(code, { internCode: "x" }))).status, 400);
     assert.equal((await client.post("/api/intern/register", internBody(code, { fullName: "a" }))).status, 400);
-    assert.equal((await client.post("/api/intern/register", internBody(code, { password: "abc" }))).status, 400);
+    assert.equal((await client.post("/api/intern/register", internBody(code, { password: "abcdefg" }))).status, 400);
   });
 });
 
@@ -212,7 +206,7 @@ test("a logged-in intern cannot upgrade themselves to mentor without the mentor 
   });
 });
 
-test("mentor sign-up rejects duplicates (case-insensitive) and the seeded default username", async () => {
+test("mentor sign-up rejects duplicates (case-insensitive) and the first mentor's username", async () => {
   await withApp({}, async (client) => {
     assert.equal((await client.post("/api/mentor/register", mentorBody())).status, 201);
     await client.post("/api/logout");
@@ -356,13 +350,44 @@ test("mentor login is blocked for wrong password, unknown user, and empty or mal
   });
 });
 
-test("the seeded default mentor can log in with default credentials only", async () => {
+test("no mentor account is created unless MENTOR_PASSWORD is set", async () => {
+  const saved = process.env.MENTOR_PASSWORD;
+  try {
+    for (const value of [undefined, "", "      "]) {
+      if (value === undefined) delete process.env.MENTOR_PASSWORD;
+      else process.env.MENTOR_PASSWORD = value;
+      assert.equal(await createMemoryStore().findMentorByUsername("mentor_admin"), null);
+    }
+    process.env.MENTOR_PASSWORD = "abc";
+    assert.throws(() => createMemoryStore(), /at least 6/);
+  } finally {
+    process.env.MENTOR_PASSWORD = saved;
+  }
+});
+
+test("the first mentor signs in with the password from the environment only", async () => {
   await withApp({}, async (client) => {
-    const bad = await client.post("/api/mentor/login", { username: "mentor_admin", password: "Mentor@2025" });
+    const bad = await client.post("/api/mentor/login", { username: "mentor_admin", password: "wrong-pass" });
     assert.equal(bad.status, 401);
-    const good = await client.post("/api/mentor/login", { username: "mentor_admin", password: "Mentor@2026" });
+    const good = await client.post("/api/mentor/login", {
+      username: "mentor_admin",
+      password: process.env.MENTOR_PASSWORD,
+    });
     assert.equal(good.status, 200);
   });
+});
+
+test("the app refuses to start without SESSION_SECRET", () => {
+  const saved = process.env.SESSION_SECRET;
+  try {
+    for (const value of [undefined, "", "   "]) {
+      if (value === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = value;
+      assert.throws(() => createApp({ store: createMemoryStore() }), /SESSION_SECRET/);
+    }
+  } finally {
+    process.env.SESSION_SECRET = saved;
+  }
 });
 
 // ---------------------------------------------------------------------------

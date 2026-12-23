@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import test from "node:test";
 import { createMemoryStore, createMongoStore } from "../db.js";
 import { createApp } from "../server.js";
+import { issueInvite } from "./helpers.js";
 
 function createTestClient(app) {
   let cookieJar = "";
@@ -82,7 +83,9 @@ test("intern ID registration, duplicate rejection, and login", async () => {
 
   try {
     const reg = await client.post("/api/intern/register", {
-      internCode: "INT-101",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "INT-101",
       fullName: "Aarav Mehta",
       track: "Backend",
       password: "secret123",
@@ -94,7 +97,9 @@ test("intern ID registration, duplicate rejection, and login", async () => {
 
     // Duplicate check (case-insensitive)
     const dup = await client.post("/api/intern/register", {
-      internCode: "int-101",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "int-101",
       fullName: "Duplicate User",
       password: "secret123",
     });
@@ -120,7 +125,9 @@ test("intern daily task, work done, blockage submission and full history", async
 
   try {
     await client.post("/api/intern/register", {
-      internCode: "INT-202",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "INT-202",
       fullName: "Neha Verma",
       track: "Frontend",
       password: "pass1234",
@@ -170,7 +177,9 @@ test("intern can submit for today only and update from 12 AM of that day to 12 A
 
   try {
     await client.post("/api/intern/register", {
-      internCode: "INT-404",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "INT-404",
       fullName: "Meera Joshi",
       track: "QA",
       password: "pass1234",
@@ -228,7 +237,9 @@ test("intern can submit for today only and update from 12 AM of that day to 12 A
     // Another intern cannot edit someone else's log
     await client.post("/api/logout");
     await client.post("/api/intern/register", {
-      internCode: "INT-405",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "INT-405",
       fullName: "Other Intern",
       password: "pass1234",
     });
@@ -250,7 +261,9 @@ test("access control prevents intern from viewing mentor APIs or pages", async (
 
   try {
     await client.post("/api/intern/register", {
-      internCode: "INT-303",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "INT-303",
       fullName: "Rohan Das",
       password: "pass1234",
     });
@@ -267,15 +280,15 @@ test("access control prevents intern from viewing mentor APIs or pages", async (
 });
 
 test("mentor unique login and clicking intern to view all timestamped records", async () => {
-  process.env.MENTOR_USERNAME = "mentor_admin";
-  process.env.MENTOR_PASSWORD = "Mentor@2026";
   let currentTime = new Date(2026, 11, 14, 10, 0, 0);
   const app = createApp({ store: createMemoryStore(), nowFn: () => currentTime });
   const client = createTestClient(app);
 
   try {
     const priyaReg = await client.post("/api/intern/register", {
-      internCode: "INT-001",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "INT-001",
       fullName: "Priya Nair",
       track: "Data",
       password: "pass1234",
@@ -297,7 +310,9 @@ test("mentor unique login and clicking intern to view all timestamped records", 
     await client.post("/api/logout");
 
     await client.post("/api/intern/register", {
-      internCode: "INT-002",
+      inviteCode: await issueInvite(app),
+      email: "intern@example.com",
+internCode: "INT-002",
       fullName: "Karan Singh",
       track: "Mobile",
       password: "pass1234",
@@ -320,7 +335,7 @@ test("mentor unique login and clicking intern to view all timestamped records", 
     // Valid mentor login
     const okLogin = await client.post("/api/mentor/login", {
       username: "mentor_admin",
-      password: "Mentor@2026",
+      password: process.env.MENTOR_PASSWORD,
     });
     assert.equal(okLogin.status, 200);
 

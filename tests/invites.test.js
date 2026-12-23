@@ -280,7 +280,7 @@ test("the seeded default mentor does not see other mentors' interns either", asy
     await joinAsIntern(app, (await generate(a)).code, "INT-ALICE", "Alice");
 
     const admin = createTestClient(app);
-    await admin.post("/api/mentor/login", { username: "mentor_admin", password: "Mentor@2026" });
+    await admin.post("/api/mentor/login", { username: "mentor_admin", password: process.env.MENTOR_PASSWORD });
     const list = await admin.get("/api/mentor/interns");
     assert.equal(list.status, 200);
     assert.equal(list.json.interns.length, 0);
