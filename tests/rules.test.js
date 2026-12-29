@@ -9,11 +9,11 @@ process.env.MENTOR_INVITE_CODE = "mentor-env-code";
 const NOW = new Date(2026, 11, 14, 10, 0, 0);
 const makeApp = () => createApp({ store: createMemoryStore(), nowFn: () => NOW });
 
-const joinIntern = (client, internCode, inviteCode, email = "intern@example.com") =>
+const joinIntern = (client, internCode, inviteCode) =>
     client.post("/api/intern/register", {
         internCode,
         fullName: "Test Intern",
-        email,
+        email: "intern@example.com",
         password: "pass1234",
         inviteCode,
     });
@@ -22,7 +22,7 @@ const joinMentor = (client, username, email = "mentor@example.com") =>
     client.post("/api/mentor/register", {
         username,
         fullName: "Test Mentor",
-        email,
+        email: "mentor@example.com",
         password: "mentor123",
         inviteCode: "mentor-env-code",
     });
