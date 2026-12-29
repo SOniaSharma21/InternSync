@@ -1,3 +1,4 @@
+
 import { apiFetch, escapeHtml, handleLogout, showFlash } from "./utils.js";
 
 const flashStack = document.getElementById("flash-stack");
@@ -35,20 +36,21 @@ function renderLogCard(log) {
   const isEditing = editingLogId === log.id && log.can_edit;
   const updatedHtml = log.updated_at
     ? `<span class="timestamp-text">Updated: ${escapeHtml(log.updated_date_display)} at ${escapeHtml(
-        log.updated_time_display
-      )}</span>`
+      log.updated_time_display
+    )}</span>`
     : "";
 
-  const editControlHtml = log.can_edit
-    ? `<span class="edit-window-badge">${escapeHtml(
+  const editControlHtml = log.can_edit && log.updated_at
+    ? `<span class="locked-badge">Already updated once</span>`
+    : log.can_edit
+      ? `<span class="edit-window-badge">${escapeHtml(
         formatRemainingTime(log.remaining_edit_ms)
       )} (until 12:00 AM)</span>
-       ${
-         isEditing
-           ? ""
-           : `<button type="button" class="btn btn-secondary btn-sm edit-log-btn" data-log-id="${log.id}">Edit</button>`
-       }`
-    : `<span class="locked-badge">Locked (past 12:00 AM)</span>`;
+       ${isEditing
+        ? ""
+        : `<button type="button" class="btn btn-secondary btn-sm edit-log-btn" data-log-id="${log.id}">Edit</button>`
+      }`
+      : `<span class="locked-badge">Locked (past 12:00 AM)</span>`;
 
   const bodyHtml = isEditing
     ? `
@@ -64,8 +66,8 @@ function renderLogCard(log) {
         <label class="field">
           <span>Problems &amp; Blockages</span>
           <textarea name="blockages" rows="2" placeholder="Leave blank if none">${escapeHtml(
-            log.blockages
-          )}</textarea>
+      log.blockages
+    )}</textarea>
         </label>
         <div class="inline-edit-actions">
           <button type="submit" class="btn btn-primary btn-sm">Save Update</button>
@@ -85,11 +87,10 @@ function renderLogCard(log) {
         </div>
         <div class="log-block ${log.has_blocker ? "blocker-box" : ""}">
           <h4>Problems &amp; Blockages</h4>
-          ${
-            log.has_blocker
-              ? `<p>${escapeHtml(log.blockages)}</p>`
-              : '<p class="muted-italic">No problems or blockages reported.</p>'
-          }
+          ${log.has_blocker
+      ? `<p>${escapeHtml(log.blockages)}</p>`
+      : '<p class="muted-italic">No problems or blockages reported.</p>'
+    }
         </div>
       </div>
     `;
@@ -106,11 +107,10 @@ function renderLogCard(log) {
         </div>
         <div class="log-meta-actions">
           ${editControlHtml}
-          ${
-            log.has_blocker
-              ? '<span class="status-badge status-blocker">Blocker Reported</span>'
-              : '<span class="status-badge status-clear">No Blockers</span>'
-          }
+          ${log.has_blocker
+      ? '<span class="status-badge status-blocker">Blocker Reported</span>'
+      : '<span class="status-badge status-clear">No Blockers</span>'
+    }
         </div>
       </div>
       ${bodyHtml}
@@ -125,11 +125,10 @@ function renderLogs(logs, hasActiveFilter) {
     historyContainer.innerHTML = `
       <div class="empty-state">
         <h3>No daily logs yet</h3>
-        <p class="muted">${
-          hasActiveFilter
-            ? "No entries match your current filter. Try resetting filters."
-            : "Submit your first daily task, work done, and blockage update using the form on the left."
-        }</p>
+        <p class="muted">${hasActiveFilter
+        ? "No entries match your current filter. Try resetting filters."
+        : "Submit your first daily task, work done, and blockage update using the form on the left."
+      }</p>
       </div>
     `;
     return;

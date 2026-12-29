@@ -252,6 +252,13 @@ export function createApp(options = {}) {
     const session = getSession(req);
 
     try {
+      // A revoked invite also cuts off interns who are already signed in.
+      if (session?.role === "intern" && pathname.startsWith("/api/intern/logs")) {
+        if (await store.isInternRevoked(session.userId)) {
+          return sendJson(res, 403, { error: "You do not have access to log in." });
+        }
+      }
+
       // Page routes
       if (method === "GET" && pathname === "/") {
         if (session?.role === "intern") return sendRedirect(res, "/intern");
@@ -346,6 +353,10 @@ export function createApp(options = {}) {
           });
         }
 
+        if (await store.isEmailTaken(email)) {
+          return sendJson(res, 409, { error: "This email is already registered." });
+        }
+
         // Atomically claim one use of the code (guards against two interns racing on it).
         const claimed = await store.consumeInviteCode(inviteCode);
         if (!claimed) {
@@ -402,6 +413,9 @@ export function createApp(options = {}) {
         const intern = await store.findInternByCode(internCode);
         if (!intern || !verifyPassword(password, intern.password_hash)) {
           return sendJson(res, 401, { error: "Invalid Intern ID or password." });
+        }
+        if (await store.isInternRevoked(intern.id)) {
+          return sendJson(res, 403, { error: "You do not have access to log in." });
         }
 
         const token = createSessionToken({
@@ -461,6 +475,10 @@ export function createApp(options = {}) {
           return sendJson(res, 409, {
             error: `Mentor username '${username}' is already taken. Please log in or choose another.`,
           });
+        }
+
+        if (await store.isEmailTaken(email)) {
+          return sendJson(res, 409, { error: "This email is already registered." });
         }
 
         let created;
@@ -613,6 +631,11 @@ export function createApp(options = {}) {
           return sendJson(res, 400, { error: "Please enter the work done." });
         }
 
+        const logs = await store.listDailyLogsByIntern(session.userId);
+        if (logs.some((l) => l.log_date === logDate)) {
+          return sendJson(res, 409, { error: "You have already added today's log. You can edit it once." });
+        }
+
         const inserted = await store.createDailyLog({
           intern_id: session.userId,
           log_date: logDate,
@@ -651,6 +674,10 @@ export function createApp(options = {}) {
             error:
               "Update window expired. Logs can only be updated from 12:00 AM of that day until 12:00 AM of the next day.",
           });
+        }
+
+        if (existing.updated_at) {
+          return sendJson(res, 403, { error: "You have already updated this log once today." });
         }
 
         const body = await readJsonBody(req);
@@ -769,11 +796,11 @@ export function createApp(options = {}) {
         const search = (url.searchParams.get("search") || "").trim().toLowerCase();
         const filteredInterns = search
           ? interns.filter(
-              (i) =>
-                i.full_name.toLowerCase().includes(search) ||
-                i.intern_code.toLowerCase().includes(search) ||
-                i.track.toLowerCase().includes(search)
-            )
+            (i) =>
+              i.full_name.toLowerCase().includes(search) ||
+              i.intern_code.toLowerCase().includes(search) ||
+              i.track.toLowerCase().includes(search)
+          )
           : interns;
 
         return sendJson(res, 200, {
