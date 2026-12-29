@@ -28,7 +28,7 @@ async function withApp(opts, fn) {
 const internBody = (inviteCode, over = {}) => ({
   internCode: "INT-500",
   fullName: "Test Intern",
-  email: "intern@example.com",
+  email: `${String(over.internCode ?? "INT-500").toLowerCase().replace(/[^a-z0-9]/g, "")}@example.com`,
   password: "pass1234",
   inviteCode,
   ...over,

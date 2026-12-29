@@ -1,9 +1,7 @@
 import { MongoClient, ObjectId } from "mongodb";
 import { hashPassword } from "./auth.js";
 
-/**
- * Return local ISO-8601 timestamp with offset, e.g. 2026-12-14T15:15:00+05:30.
- */
+
 export function getLocalIsoTimestamp(now = new Date()) {
   const pad = (n) => String(n).padStart(2, "0");
   const tzMinutes = -now.getTimezoneOffset();
@@ -273,6 +271,19 @@ export function createMongoStore(options = {}) {
       if (!oid) return;
       const db = await getDb();
       await db.collection("invite_codes").updateOne({ _id: oid }, { $push: { used_by: String(internId) } });
+    },
+
+    async isEmailTaken(email) {
+      const db = await getDb();
+      const found =
+        (await db.collection("interns").findOne({ email })) || (await db.collection("mentors").findOne({ email }));
+      return Boolean(found);
+    },
+
+    async isInternRevoked(internId) {
+      const db = await getDb();
+      const doc = await db.collection("invite_codes").findOne({ used_by: String(internId), revoked: true });
+      return Boolean(doc);
     },
 
     async releaseInviteCode(inviteId) {
@@ -546,6 +557,14 @@ export function createMemoryStore() {
       if (c) c.used_by.push(String(internId));
     },
 
+    async isEmailTaken(email) {
+      return [...interns, ...mentors].some((u) => u.email === email);
+    },
+
+    async isInternRevoked(internId) {
+      return inviteCodes.some((c) => c.revoked && c.used_by.includes(String(internId)));
+    },
+
     async releaseInviteCode(inviteId) {
       const c = inviteCodes.find((x) => x.id === String(inviteId));
       if (c && c.uses > 0) c.uses -= 1;
@@ -638,6 +657,6 @@ export function createMemoryStore() {
         });
     },
 
-    async close() {},
+    async close() { },
   };
 }

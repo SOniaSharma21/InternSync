@@ -36,7 +36,7 @@ async function joinAsIntern(app, code, internCode, fullName = `Intern ${internCo
   const res = await client.post("/api/intern/register", {
     internCode,
     fullName,
-    email: "intern@example.com",
+    email: `${internCode.toLowerCase()}@example.com`,
     password: "pass1234",
     inviteCode: code,
   });
@@ -151,7 +151,7 @@ test("two interns racing for the same single-use code: exactly one gets in", asy
 // Revoking
 // ---------------------------------------------------------------------------
 
-test("a revoked code can no longer be used, but interns who already joined are unaffected", async () => {
+test("a revoked code can no longer be used, but interns who joined with it lose access", async () => {
   await withApp(async (app) => {
     const mentor = await newMentor(app, "mentor_a");
     const inv = await generate(mentor, { maxUses: 5 });
@@ -164,7 +164,7 @@ test("a revoked code can no longer be used, but interns who already joined are u
     assert.equal((await joinAsIntern(app, inv.code, "INT-2")).res.status, 403);
 
     const login = await createTestClient(app).post("/api/intern/login", { internCode: "INT-1", password: "pass1234" });
-    assert.equal(login.status, 200);
+    assert.equal(login.status, 403);
     const seen = await mentor.get("/api/mentor/interns");
     assert.equal(seen.json.interns.length, 1);
   });

@@ -84,8 +84,8 @@ test("intern ID registration, duplicate rejection, and login", async () => {
   try {
     const reg = await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "INT-101",
+      email: "intern1@example.com",
+      internCode: "INT-101",
       fullName: "Aarav Mehta",
       track: "Backend",
       password: "secret123",
@@ -98,8 +98,8 @@ internCode: "INT-101",
     // Duplicate check (case-insensitive)
     const dup = await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "int-101",
+      email: "intern2@example.com",
+      internCode: "int-101",
       fullName: "Duplicate User",
       password: "secret123",
     });
@@ -126,8 +126,8 @@ test("intern daily task, work done, blockage submission and full history", async
   try {
     await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "INT-202",
+      email: "intern3@example.com",
+      internCode: "INT-202",
       fullName: "Neha Verma",
       track: "Frontend",
       password: "pass1234",
@@ -178,8 +178,8 @@ test("intern can submit for today only and update from 12 AM of that day to 12 A
   try {
     await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "INT-404",
+      email: "intern4@example.com",
+      internCode: "INT-404",
       fullName: "Meera Joshi",
       track: "QA",
       password: "pass1234",
@@ -238,8 +238,8 @@ internCode: "INT-404",
     await client.post("/api/logout");
     await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "INT-405",
+      email: "intern5@example.com",
+      internCode: "INT-405",
       fullName: "Other Intern",
       password: "pass1234",
     });
@@ -262,8 +262,8 @@ test("access control prevents intern from viewing mentor APIs or pages", async (
   try {
     await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "INT-303",
+      email: "intern6@example.com",
+      internCode: "INT-303",
       fullName: "Rohan Das",
       password: "pass1234",
     });
@@ -287,8 +287,8 @@ test("mentor unique login and clicking intern to view all timestamped records", 
   try {
     const priyaReg = await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "INT-001",
+      email: "intern7@example.com",
+      internCode: "INT-001",
       fullName: "Priya Nair",
       track: "Data",
       password: "pass1234",
@@ -311,8 +311,8 @@ internCode: "INT-001",
 
     await client.post("/api/intern/register", {
       inviteCode: await issueInvite(app),
-      email: "intern@example.com",
-internCode: "INT-002",
+      email: "intern8@example.com",
+      internCode: "INT-002",
       fullName: "Karan Singh",
       track: "Mobile",
       password: "pass1234",
