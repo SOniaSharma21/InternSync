@@ -20,7 +20,6 @@
         <div class="user-pill">
           <span class="role-badge role-intern">Intern</span>
           <strong id="nav-intern-name">Loading...</strong>
-          <code class="id-chip" id="nav-intern-code">—</code>
         </div>
         <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">Log Out</button>
       </div>
@@ -90,11 +89,16 @@
             <h2>Full Submission History</h2>
             <p class="muted">Chronological record of all your past updates.</p>
           </div>
-          <span class="count-pill" id="shown-count">0 shown</span>
+          <div class="history-header-actions">
+            <input type="file" id="import-csv-input" accept=".csv,text/csv" hidden />
+            <button type="button" id="import-csv-btn" class="btn btn-secondary btn-sm">Import CSV</button>
+            <a href="/api/intern/logs/export" class="btn btn-secondary btn-sm">Export CSV</a>
+            <span class="count-pill" id="shown-count">0 shown</span>
+          </div>
         </div>
 
         <form id="history-filter-form" class="filter-bar">
-          <input type="text" id="filter-q" placeholder="Search tasks, work, or blockers..." />
+          <input type="text" id="filter-q" placeholder="Search tasks, work, blockers, or date..." autocomplete="off" />
           <input type="date" id="filter-date" aria-label="Filter by date" />
           <label class="checkbox-pill">
             <input type="checkbox" id="filter-blockers" />

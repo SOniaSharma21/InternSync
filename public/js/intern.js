@@ -1,4 +1,3 @@
-
 import { apiFetch, escapeHtml, handleLogout, showFlash } from "./utils.js";
 
 const flashStack = document.getElementById("flash-stack");
@@ -8,8 +7,11 @@ const filterDate = document.getElementById("filter-date");
 const filterBlockers = document.getElementById("filter-blockers");
 const filterReset = document.getElementById("filter-reset");
 const historyContainer = document.getElementById("history-container");
+const importCsvBtn = document.getElementById("import-csv-btn");
+const importCsvInput = document.getElementById("import-csv-input");
 
 let editingLogId = null;
+let searchDebounceTimer = null;
 
 function setTodayDate() {
   const now = new Date();
@@ -193,12 +195,10 @@ async function loadInternData() {
     const { intern, stats, logs } = data;
 
     document.getElementById("nav-intern-name").textContent = intern.full_name;
-    document.getElementById("nav-intern-code").textContent = intern.intern_code;
     document.getElementById("welcome-heading").textContent = `Welcome, ${intern.full_name}`;
-    document.getElementById("intern-subtitle").innerHTML =
-      `Intern ID: <code>${escapeHtml(intern.intern_code)}</code> &middot; Track: <strong>${escapeHtml(
-        intern.track
-      )}</strong>`;
+    document.getElementById("intern-subtitle").innerHTML = intern.mentor_name
+      ? `Mentor: <strong>${escapeHtml(intern.mentor_name)}</strong>`
+      : "Mentor: <strong>Unassigned</strong>";
 
     document.getElementById("stat-total").textContent = stats.totalUpdates;
     document.getElementById("stat-days").textContent = stats.uniqueDays;
@@ -239,14 +239,46 @@ document.getElementById("daily-log-form").addEventListener("submit", async (e) =
 
 document.getElementById("history-filter-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  clearTimeout(searchDebounceTimer);
   loadInternData();
 });
+
+filterQ.addEventListener("input", () => {
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = setTimeout(() => {
+    loadInternData();
+  }, 150);
+});
+
+filterDate.addEventListener("change", loadInternData);
+filterBlockers.addEventListener("change", loadInternData);
 
 filterReset.addEventListener("click", () => {
   filterQ.value = "";
   filterDate.value = "";
   filterBlockers.checked = false;
   loadInternData();
+});
+
+importCsvBtn.addEventListener("click", () => {
+  importCsvInput.value = "";
+  importCsvInput.click();
+});
+
+importCsvInput.addEventListener("change", async () => {
+  const file = importCsvInput.files?.[0];
+  if (!file) return;
+  try {
+    const csvText = await file.text();
+    const res = await apiFetch("/api/intern/logs/import", {
+      method: "POST",
+      body: JSON.stringify({ csvText }),
+    });
+    showFlash(flashStack, res.message, "success");
+    await loadInternData();
+  } catch (err) {
+    showFlash(flashStack, err.message, "error");
+  }
 });
 
 document.getElementById("logout-btn").addEventListener("click", handleLogout);
