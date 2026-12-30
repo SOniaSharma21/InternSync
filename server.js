@@ -1077,7 +1077,7 @@ export function createApp(options = {}) {
         const internId = mentorLogsMatch[1];
         const intern = await store.findInternById(internId);
         // A mentor only sees interns who joined with one of their own invite codes.
-        if (!intern) {
+        if (!intern || intern.mentor_id !== String(session.userId)) {
           return sendJson(res, 404, { error: "Intern not found." });
         }
 
