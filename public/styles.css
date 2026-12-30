@@ -299,6 +299,8 @@ input[type="text"],
 input[type="password"],
 input[type="date"],
 input[type="email"],
+input[type="number"],
+select,
 textarea {
   width: 100%;
   padding: 0.62rem 0.8rem;
@@ -312,10 +314,16 @@ textarea {
 }
 
 input:focus,
+select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+}
+
+.filter-bar select,
+.filter-bar input[type="number"] {
+  width: auto;
 }
 
 textarea {
@@ -508,6 +516,14 @@ textarea {
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.history-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
 .count-pill {

@@ -168,7 +168,7 @@ async function readJsonBody(req) {
   return parsed;
 }
 
-// Unambiguous alphabet (no 0/O/1/I/L). 12 chars ≈ 60 bits of entropy.
+
 const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const MAX_INVITE_USES = 100;
 
@@ -210,6 +210,99 @@ function csvEscape(value) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
+}
+
+function parseCsvRows(rawText) {
+  const text = String(rawText || "").replace(/^\uFEFF/, "");
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\r" || ch === "\n") {
+      if (ch === "\r" && text[i + 1] === "\n") i += 1;
+      row.push(field);
+      if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+
+  row.push(field);
+  if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+  return rows;
+}
+
+const CSV_HEADER_ALIASES = {
+  logDate: new Set(["log date", "log_date", "date", "task date"]),
+  todayTask: new Set(["today's task", "todays task", "today_task", "task of today", "task"]),
+  workDone: new Set(["work done", "work_done", "work"]),
+  blockages: new Set([
+    "blockages / problems",
+    "blockage / problems",
+    "problems & blockages",
+    "blockages",
+    "blockage",
+    "problems",
+  ]),
+};
+
+function findCsvColumnIndex(headers, aliasSet) {
+  return headers.findIndex((h) => aliasSet.has(h.trim().toLowerCase()));
+}
+
+function formatLogsCsv(logs, extraColumns = []) {
+  const header = [
+    ...extraColumns.map((c) => c.label),
+    "Log Date",
+    "Entered At (Date & Time)",
+    "Last Updated At",
+    "Today's Task",
+    "Work Done",
+    "Blockages / Problems",
+  ];
+  const lines = [header.map(csvEscape).join(",")];
+  for (const r of logs) {
+    const ts = formatDisplayTimestamp(r.entered_at);
+    const upd = r.updated_at ? formatDisplayTimestamp(r.updated_at) : null;
+    lines.push(
+      [
+        ...extraColumns.map((c) => c.value),
+        r.log_date,
+        `${ts.dateDisplay} ${ts.timeDisplay}`.trim(),
+        upd ? `${upd.dateDisplay} ${upd.timeDisplay}`.trim() : "",
+        r.today_task,
+        r.work_done,
+        r.blockages || "None",
+      ]
+        .map(csvEscape)
+        .join(",")
+    );
+  }
+  return lines.join("\r\n");
 }
 
 /**
@@ -276,6 +369,11 @@ export function createApp(options = {}) {
         return serveStatic(res, "mentor.html");
       }
 
+      if (method === "GET" && pathname === "/mentor/invites") {
+        if (session?.role !== "mentor") return sendRedirect(res, "/?tab=mentor-login");
+        return serveStatic(res, "mentor-invites.html");
+      }
+
       if (method === "GET" && pathname.startsWith("/public/")) {
         return serveStatic(res, pathname.slice("/public/".length));
       }
@@ -318,12 +416,14 @@ export function createApp(options = {}) {
         const track = String(body.track || "").trim() || "General";
         const password = String(body.password || "");
 
-        // The invite code must be one a mentor generated, still unused and not revoked.
+        // The invite code must be one a mentor generated, still unused, unrevoked, and unexpired.
         // Checked first, with one generic error, so it cannot be used to probe for IDs or codes.
         const inviteCode = normalizeInviteCode(body.inviteCode);
+        const now = nowFn();
         const invite = inviteCode ? await store.findInviteCode(inviteCode) : null;
-        if (!invite || invite.revoked || invite.uses >= invite.max_uses) {
-          return sendJson(res, 403, { error: "Invalid or already used intern invite code." });
+        const inviteExpired = Boolean(invite?.expires_at && Date.parse(invite.expires_at) <= now.getTime());
+        if (!invite || invite.revoked || inviteExpired || invite.uses >= invite.max_uses) {
+          return sendJson(res, 403, { error: "Invalid or already used intern invite code (or expired)." });
         }
 
         if (!INTERN_CODE_RE.test(internCode)) {
@@ -358,9 +458,9 @@ export function createApp(options = {}) {
         }
 
         // Atomically claim one use of the code (guards against two interns racing on it).
-        const claimed = await store.consumeInviteCode(inviteCode);
+        const claimed = await store.consumeInviteCode(inviteCode, now.toISOString());
         if (!claimed) {
-          return sendJson(res, 403, { error: "Invalid or already used intern invite code." });
+          return sendJson(res, 403, { error: "Invalid or already used intern invite code (or expired)." });
         }
 
         const createdAt = getLocalIsoTimestamp(nowFn());
@@ -562,6 +662,7 @@ export function createApp(options = {}) {
           return sendJson(res, 404, { error: "Intern account not found." });
         }
 
+        const mentor = intern.mentor_id ? await store.findMentorById(intern.mentor_id) : null;
         const rawLogs = await store.listDailyLogsByIntern(session.userId);
         const now = nowFn();
         const allLogs = rawLogs.map((row) => enrichLog(row, now));
@@ -575,7 +676,9 @@ export function createApp(options = {}) {
             (l) =>
               l.today_task.toLowerCase().includes(q) ||
               l.work_done.toLowerCase().includes(q) ||
-              l.blockages.toLowerCase().includes(q)
+              l.blockages.toLowerCase().includes(q) ||
+              l.log_date.toLowerCase().includes(q) ||
+              l.log_date_display.toLowerCase().includes(q)
           );
         }
         if (dateFilter) {
@@ -590,6 +693,7 @@ export function createApp(options = {}) {
             id: intern.id,
             intern_code: intern.intern_code,
             full_name: intern.full_name,
+            mentor_name: mentor ? mentor.full_name : null,
             track: intern.track,
             created_at: intern.created_at,
           },
@@ -599,6 +703,124 @@ export function createApp(options = {}) {
             blockerUpdates: allLogs.filter((l) => l.has_blocker).length,
           },
           logs: filtered,
+        });
+      }
+
+      if (method === "GET" && pathname === "/api/intern/logs/export") {
+        if (session?.role !== "intern") {
+          return sendJson(res, 401, { error: "Intern login required." });
+        }
+        const intern = await store.findInternById(session.userId);
+        if (!intern) {
+          return sendJson(res, 404, { error: "Intern account not found." });
+        }
+        const rows = await store.listDailyLogsByIntern(session.userId);
+        const csvBody = formatLogsCsv(rows);
+        res.writeHead(200, {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${intern.intern_code}_daily_logs.csv"`,
+          "Content-Length": Buffer.byteLength(csvBody),
+        });
+        res.end(csvBody);
+        return;
+      }
+
+      if (method === "POST" && pathname === "/api/intern/logs/import") {
+        if (session?.role !== "intern") {
+          return sendJson(res, 401, { error: "Intern login required." });
+        }
+
+        const body = await readJsonBody(req);
+        const csvText = typeof body.csvText === "string" ? body.csvText : "";
+        if (!csvText.trim()) {
+          return sendJson(res, 400, { error: "Please select a non-empty CSV file." });
+        }
+
+        const rows = parseCsvRows(csvText);
+        if (rows.length < 2) {
+          return sendJson(res, 400, {
+            error: "CSV must include a header row and at least one data row.",
+          });
+        }
+        if (rows.length - 1 > 500) {
+          return sendJson(res, 400, { error: "CSV import supports up to 500 rows at a time." });
+        }
+
+        const headers = rows[0];
+        const dateIdx = findCsvColumnIndex(headers, CSV_HEADER_ALIASES.logDate);
+        const taskIdx = findCsvColumnIndex(headers, CSV_HEADER_ALIASES.todayTask);
+        const workIdx = findCsvColumnIndex(headers, CSV_HEADER_ALIASES.workDone);
+        const blockerIdx = findCsvColumnIndex(headers, CSV_HEADER_ALIASES.blockages);
+
+        if (dateIdx === -1 || taskIdx === -1 || workIdx === -1) {
+          return sendJson(res, 400, {
+            error:
+              "CSV headers must include Date (or Log Date), Today's Task (or Task of Today), and Work Done.",
+          });
+        }
+
+        const existingLogs = await store.listDailyLogsByIntern(session.userId);
+        const existingDates = new Set(existingLogs.map((l) => l.log_date));
+        const now = nowFn();
+        const enteredAt = getLocalIsoTimestamp(now);
+
+        let imported = 0;
+        let skippedDuplicate = 0;
+        let skippedInvalid = 0;
+
+        for (let i = 1; i < rows.length; i += 1) {
+          const cells = rows[i];
+          const logDate = String(cells[dateIdx] || "").trim();
+          const todayTask = String(cells[taskIdx] || "").trim();
+          const workDone = String(cells[workIdx] || "").trim();
+          const rawBlocker = blockerIdx !== -1 ? String(cells[blockerIdx] || "").trim() : "";
+          const blockages = rawBlocker.toLowerCase() === "none" ? "" : rawBlocker;
+
+          if (!DATE_RE.test(logDate) || !todayTask || !workDone) {
+            skippedInvalid += 1;
+            continue;
+          }
+          const [y, m, d] = logDate.split("-").map(Number);
+          const parsedDate = new Date(y, m - 1, d);
+          if (
+            parsedDate.getFullYear() !== y ||
+            parsedDate.getMonth() !== m - 1 ||
+            parsedDate.getDate() !== d
+          ) {
+            skippedInvalid += 1;
+            continue;
+          }
+          if (existingDates.has(logDate)) {
+            skippedDuplicate += 1;
+            continue;
+          }
+
+          await store.createDailyLog({
+            intern_id: session.userId,
+            log_date: logDate,
+            today_task: todayTask,
+            work_done: workDone,
+            blockages,
+            entered_at: enteredAt,
+          });
+          existingDates.add(logDate);
+          imported += 1;
+        }
+
+        if (imported === 0 && skippedInvalid > 0 && skippedDuplicate === 0) {
+          return sendJson(res, 400, {
+            error: "No valid rows found in CSV. Ensure dates use YYYY-MM-DD and tasks/work are filled.",
+          });
+        }
+
+        return sendJson(res, imported > 0 ? 201 : 200, {
+          message: `Imported ${imported} log${imported === 1 ? "" : "s"}${skippedDuplicate || skippedInvalid
+            ? ` (${skippedDuplicate} duplicate date${skippedDuplicate === 1 ? "" : "s"}, ${skippedInvalid} invalid skipped)`
+            : ""
+            }.`,
+          imported,
+          skippedDuplicate,
+          skippedInvalid,
         });
       }
 
@@ -718,7 +940,15 @@ export function createApp(options = {}) {
             const intern = await store.findInternById(internId);
             if (intern) joined.push({ id: intern.id, full_name: intern.full_name, intern_code: intern.intern_code });
           }
-          const status = inv.revoked ? "revoked" : inv.uses >= inv.max_uses ? "used" : "active";
+          const isExpired = Boolean(inv.expires_at && Date.parse(inv.expires_at) <= nowFn().getTime());
+          const status = inv.revoked
+            ? "revoked"
+            : isExpired
+              ? "expired"
+              : inv.uses >= inv.max_uses
+                ? "used"
+                : "active";
+          const expFmt = inv.expires_at ? formatDisplayTimestamp(inv.expires_at) : null;
           return {
             id: inv.id,
             code: inv.code,
@@ -726,6 +956,8 @@ export function createApp(options = {}) {
             max_uses: inv.max_uses,
             uses: inv.uses,
             status,
+            expires_at: inv.expires_at || null,
+            expires_display: expFmt ? `${expFmt.dateDisplay} ${expFmt.timeDisplay}` : "No expiry",
             created_at: inv.created_at,
             interns: joined,
           };
@@ -744,6 +976,24 @@ export function createApp(options = {}) {
               error: `Max uses must be a whole number between 1 and ${MAX_INVITE_USES}.`,
             });
           }
+
+          let validHours = null;
+          if (body.validHours !== undefined && body.validHours !== null && body.validHours !== "") {
+            validHours = Number(body.validHours);
+          } else if (body.validDays !== undefined && body.validDays !== null && body.validDays !== "") {
+            validHours = Number(body.validDays) * 24;
+          }
+          if (
+            validHours !== null &&
+            (!Number.isInteger(validHours) || validHours < 1 || validHours > 8760)
+          ) {
+            return sendJson(res, 400, {
+              error: "Validity must be a whole number of hours between 1 and 8760 (1 year).",
+            });
+          }
+
+          const now = nowFn();
+          const expiresAt = validHours !== null ? new Date(now.getTime() + validHours * 3600 * 1000).toISOString() : null;
           const label = String(body.label || "").trim().slice(0, 80);
 
           let created = null;
@@ -754,7 +1004,8 @@ export function createApp(options = {}) {
                 mentor_id: session.userId,
                 label,
                 max_uses: maxUses,
-                created_at: getLocalIsoTimestamp(nowFn()),
+                expires_at: expiresAt,
+                created_at: getLocalIsoTimestamp(now),
               });
             } catch (err) {
               if (err?.code !== 11000) throw err;
@@ -878,41 +1129,10 @@ export function createApp(options = {}) {
         }
 
         const rows = await store.listDailyLogsByIntern(internId);
-        const lines = [
-          [
-            "Intern ID",
-            "Intern Name",
-            "Log Date",
-            "Entered At (Date & Time)",
-            "Last Updated At",
-            "Today's Task",
-            "Work Done",
-            "Blockages / Problems",
-          ]
-            .map(csvEscape)
-            .join(","),
-        ];
-
-        for (const r of rows) {
-          const ts = formatDisplayTimestamp(r.entered_at);
-          const upd = r.updated_at ? formatDisplayTimestamp(r.updated_at) : null;
-          lines.push(
-            [
-              intern.intern_code,
-              intern.full_name,
-              r.log_date,
-              `${ts.dateDisplay} ${ts.timeDisplay}`.trim(),
-              upd ? `${upd.dateDisplay} ${upd.timeDisplay}`.trim() : "",
-              r.today_task,
-              r.work_done,
-              r.blockages || "None",
-            ]
-              .map(csvEscape)
-              .join(",")
-          );
-        }
-
-        const csvBody = lines.join("\r\n");
+        const csvBody = formatLogsCsv(rows, [
+          { label: "Intern ID", value: intern.intern_code },
+          { label: "Intern Name", value: intern.full_name },
+        ]);
         res.writeHead(200, {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="${intern.intern_code}_daily_logs.csv"`,

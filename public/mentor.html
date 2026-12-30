@@ -20,8 +20,8 @@
         <div class="user-pill">
           <span class="role-badge role-mentor">Mentor</span>
           <strong id="nav-mentor-name">Mentor</strong>
-          <code class="id-chip" id="nav-mentor-username">—</code>
         </div>
+        <a href="/mentor/invites" class="btn btn-secondary btn-sm">Invite Codes</a>
         <button type="button" id="logout-btn" class="btn btn-ghost btn-sm">Log Out</button>
       </div>
     </div>
@@ -52,19 +52,6 @@
       </div>
     </section>
 
-    <section class="card invite-panel" id="invite-panel">
-      <div class="card-header">
-        <h2>Intern Invite Codes</h2>
-        <p class="muted">Generate a code and give it to an intern. They need it to sign up, and they will then appear only on your dashboard.</p>
-      </div>
-      <form id="invite-form" class="filter-bar">
-        <input type="text" id="invite-label" maxlength="80" placeholder="Label (optional), e.g. Priya – Backend" aria-label="Invite label" />
-        <input type="number" id="invite-max-uses" min="1" max="100" value="1" aria-label="Max uses" title="How many interns can use this code" style="max-width: 6rem" />
-        <button type="submit" class="btn btn-primary btn-sm">Generate Code</button>
-      </form>
-      <div id="invite-list-container"></div>
-    </section>
-
     <section class="mentor-grid">
       <aside class="card intern-sidebar">
         <div class="card-header">
@@ -73,7 +60,7 @@
         </div>
 
         <form id="intern-search-form" class="sidebar-search">
-          <input type="text" id="intern-search-input" placeholder="Search name, ID, or track..." />
+          <input type="text" id="intern-search-input" placeholder="Search name, ID, or track..." autocomplete="off" />
           <button type="submit" class="btn btn-secondary btn-sm">Go</button>
         </form>
 

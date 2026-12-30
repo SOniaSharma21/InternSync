@@ -1,3 +1,4 @@
+import dns from "node:dns";
 import { MongoClient, ObjectId } from "mongodb";
 import { hashPassword } from "./auth.js";
 
@@ -38,6 +39,7 @@ function toInviteDto(doc) {
     max_uses: doc.max_uses,
     uses: doc.uses || 0,
     revoked: Boolean(doc.revoked),
+    expires_at: doc.expires_at || null,
     used_by: [...(doc.used_by || [])].map(String),
     created_at: doc.created_at,
   };
@@ -74,10 +76,7 @@ function parseObjectId(id) {
   return new ObjectId(id);
 }
 
-/**
- * The first mentor account, or null when MENTOR_PASSWORD is not set.
- * There is deliberately no default password.
- */
+
 function getFirstMentorSeed() {
   const password = process.env.MENTOR_PASSWORD || "";
   if (!password.trim()) return null;
@@ -92,9 +91,38 @@ function getFirstMentorSeed() {
   };
 }
 
-/**
- * Create a MongoDB-backed store using cached connections for serverless environments (e.g. Vercel).
- */
+
+async function connectMongoWithDnsFallback(uri) {
+  const client = new MongoClient(uri, {
+    maxPoolSize: 10,
+    serverSelectionTimeoutMS: 8000,
+  });
+  try {
+    await client.connect();
+    return client;
+  } catch (err) {
+    await client.close().catch(() => {});
+    const isSrvLookupFailure =
+      uri.startsWith("mongodb+srv://") &&
+      (err?.code === "ECONNREFUSED" ||
+        err?.code === "ETIMEOUT" ||
+        /querySrv|queryTxt/i.test(err?.message || ""));
+    if (!isSrvLookupFailure) throw err;
+
+    // Windows/ISP DNS resolvers often refuse SRV queries; retry once with public IPv4 DNS.
+    dns.setServers(["8.8.8.8", "1.1.1.1"]);
+    if (typeof dns.setDefaultResultOrder === "function") {
+      dns.setDefaultResultOrder("ipv4first");
+    }
+    const retryClient = new MongoClient(uri, {
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 8000,
+    });
+    await retryClient.connect();
+    return retryClient;
+  }
+}
+
 export function createMongoStore(options = {}) {
   const uri = options.uri || process.env.MONGODB_URI;
   const dbName = options.dbName || process.env.MONGODB_DB_NAME || "internsync";
@@ -118,11 +146,7 @@ export function createMongoStore(options = {}) {
       let cached = globalThis.__internsyncMongoClients.get(cacheKey);
 
       if (!cached) {
-        const client = new MongoClient(uri, {
-          maxPoolSize: 10,
-          serverSelectionTimeoutMS: 8000,
-        });
-        await client.connect();
+        const client = await connectMongoWithDnsFallback(uri);
         const db = client.db(dbName);
 
         const interns = db.collection("interns");
@@ -210,6 +234,14 @@ export function createMongoStore(options = {}) {
       return toMentorDto(doc);
     },
 
+    async findMentorById(id) {
+      const oid = parseObjectId(id);
+      if (!oid) return null;
+      const db = await getDb();
+      const doc = await db.collection("mentors").findOne({ _id: oid });
+      return toMentorDto(doc);
+    },
+
     async createMentor({ username, full_name, email, password_hash, created_at }) {
       const db = await getDb();
       const doc = {
@@ -224,7 +256,7 @@ export function createMongoStore(options = {}) {
       return toMentorDto({ ...doc, _id: res.insertedId });
     },
 
-    async createInviteCode({ code, mentor_id, label, max_uses, created_at }) {
+    async createInviteCode({ code, mentor_id, label, max_uses, expires_at = null, created_at }) {
       const db = await getDb();
       const doc = {
         code,
@@ -233,6 +265,7 @@ export function createMongoStore(options = {}) {
         max_uses,
         uses: 0,
         revoked: false,
+        expires_at: expires_at || null,
         used_by: [],
         created_at,
       };
@@ -255,11 +288,16 @@ export function createMongoStore(options = {}) {
       return docs.map(toInviteDto);
     },
 
-    // Atomically claims one use; returns null if the code is unknown, revoked, or used up.
-    async consumeInviteCode(code) {
+    // Atomically claims one use; returns null if the code is unknown, revoked, expired, or used up.
+    async consumeInviteCode(code, nowUtcIso = new Date().toISOString()) {
       const db = await getDb();
       const updated = await db.collection("invite_codes").findOneAndUpdate(
-        { code, revoked: false, $expr: { $lt: ["$uses", "$max_uses"] } },
+        {
+          code,
+          revoked: false,
+          $expr: { $lt: ["$uses", "$max_uses"] },
+          $or: [{ expires_at: null }, { expires_at: { $exists: false } }, { expires_at: { $gt: nowUtcIso } }],
+        },
         { $inc: { uses: 1 } },
         { returnDocument: "after" }
       );
@@ -493,6 +531,10 @@ export function createMemoryStore() {
       return mentors.find((m) => m.username.toLowerCase() === target) || null;
     },
 
+    async findMentorById(id) {
+      return mentors.find((m) => m.id === String(id)) || null;
+    },
+
     async createMentor({ username, full_name, email, password_hash, created_at }) {
       const existing = await this.findMentorByUsername(username);
       if (existing) {
@@ -513,7 +555,7 @@ export function createMemoryStore() {
       return { ...doc };
     },
 
-    async createInviteCode({ code, mentor_id, label, max_uses, created_at }) {
+    async createInviteCode({ code, mentor_id, label, max_uses, expires_at = null, created_at }) {
       if (inviteCodes.some((c) => c.code === code)) {
         const err = new Error("Duplicate invite code");
         err.code = 11000;
@@ -527,6 +569,7 @@ export function createMemoryStore() {
         max_uses,
         uses: 0,
         revoked: false,
+        expires_at: expires_at || null,
         used_by: [],
         created_at,
       };
@@ -545,9 +588,10 @@ export function createMemoryStore() {
         .map(toInviteDto);
     },
 
-    async consumeInviteCode(code) {
+    async consumeInviteCode(code, nowUtcIso = new Date().toISOString()) {
       const c = inviteCodes.find((x) => x.code === code);
       if (!c || c.revoked || c.uses >= c.max_uses) return null;
+      if (c.expires_at && Date.parse(c.expires_at) <= Date.parse(nowUtcIso)) return null;
       c.uses += 1;
       return toInviteDto(c);
     },
