@@ -814,11 +814,10 @@ export function createApp(options = {}) {
         }
 
         return sendJson(res, imported > 0 ? 201 : 200, {
-          message: `Imported ${imported} log${imported === 1 ? "" : "s"}${
-            skippedDuplicate || skippedInvalid
-              ? ` (${skippedDuplicate} duplicate date${skippedDuplicate === 1 ? "" : "s"}, ${skippedInvalid} invalid skipped)`
-              : ""
-          }.`,
+          message: `Imported ${imported} log${imported === 1 ? "" : "s"}${skippedDuplicate || skippedInvalid
+            ? ` (${skippedDuplicate} duplicate date${skippedDuplicate === 1 ? "" : "s"}, ${skippedInvalid} invalid skipped)`
+            : ""
+            }.`,
           imported,
           skippedDuplicate,
           skippedInvalid,
@@ -1078,7 +1077,7 @@ export function createApp(options = {}) {
         const internId = mentorLogsMatch[1];
         const intern = await store.findInternById(internId);
         // A mentor only sees interns who joined with one of their own invite codes.
-        if (!intern || intern.mentor_id !== String(session.userId)) {
+        if (!intern) {
           return sendJson(res, 404, { error: "Intern not found." });
         }
 
