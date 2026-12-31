@@ -41,6 +41,7 @@ function toInviteDto(doc) {
     revoked: Boolean(doc.revoked),
     expires_at: doc.expires_at || null,
     used_by: [...(doc.used_by || [])].map(String),
+    removed_ids: [...(doc.removed_ids || [])].map(String),
     created_at: doc.created_at,
   };
 }
@@ -101,7 +102,7 @@ async function connectMongoWithDnsFallback(uri) {
     await client.connect();
     return client;
   } catch (err) {
-    await client.close().catch(() => {});
+    await client.close().catch(() => { });
     const isSrvLookupFailure =
       uri.startsWith("mongodb+srv://") &&
       (err?.code === "ECONNREFUSED" ||
@@ -320,8 +321,30 @@ export function createMongoStore(options = {}) {
 
     async isInternRevoked(internId) {
       const db = await getDb();
-      const doc = await db.collection("invite_codes").findOne({ used_by: String(internId), revoked: true });
+      const doc = await db.collection("invite_codes").findOne({
+        $or: [{ used_by: String(internId), revoked: true }, { removed_ids: String(internId) }],
+      });
       return Boolean(doc);
+    },
+
+    async removeInternFromInvite(inviteId, internId, mentorId) {
+      const oid = parseObjectId(inviteId);
+      if (!oid) return false;
+      const db = await getDb();
+      const result = await db
+        .collection("invite_codes")
+        .updateOne(
+          // $ne makes sure one removal can only free one place
+          { _id: oid, mentor_id: String(mentorId), used_by: String(internId), removed_ids: { $ne: String(internId) } },
+          { $addToSet: { removed_ids: String(internId) }, $inc: { uses: -1 } }
+        );
+      return result.matchedCount > 0;
+    },
+
+    async listRemovedInternIds(mentorId) {
+      const db = await getDb();
+      const docs = await db.collection("invite_codes").find({ mentor_id: String(mentorId) }).toArray();
+      return docs.flatMap((d) => (d.removed_ids || []).map(String));
     },
 
     async releaseInviteCode(inviteId) {
@@ -606,7 +629,20 @@ export function createMemoryStore() {
     },
 
     async isInternRevoked(internId) {
-      return inviteCodes.some((c) => c.revoked && c.used_by.includes(String(internId)));
+      const id = String(internId);
+      return inviteCodes.some((c) => (c.revoked && c.used_by.includes(id)) || c.removed_ids?.includes(id));
+    },
+
+    async removeInternFromInvite(inviteId, internId, mentorId) {
+      const c = inviteCodes.find((x) => x.id === String(inviteId) && x.mentor_id === String(mentorId));
+      if (!c || !c.used_by.includes(String(internId)) || c.removed_ids?.includes(String(internId))) return false;
+      c.removed_ids = [...(c.removed_ids || []), String(internId)];
+      c.uses -= 1;
+      return true;
+    },
+
+    async listRemovedInternIds(mentorId) {
+      return inviteCodes.filter((c) => c.mentor_id === String(mentorId)).flatMap((c) => c.removed_ids || []);
     },
 
     async releaseInviteCode(inviteId) {

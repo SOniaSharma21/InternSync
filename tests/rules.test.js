@@ -183,19 +183,18 @@ test("intern can import and export CSV logs without duplicating dates", async ()
 
         const csvPayload = [
             'Log Date,"Today\'s Task",Work Done,Blockages / Problems',
-            '2026-12-10,"Setup, lint & build",Configured scripts,None',
-            '2026-12-11,Write unit tests,Added 5 assertions,Waiting on review',
+            '2026-12-14,"Setup, lint & build",Configured scripts,Waiting on review',
         ].join("\r\n");
 
         const imported = await intern.post("/api/intern/logs/import", { csvText: csvPayload });
         assert.equal(imported.status, 201);
-        assert.equal(imported.json.imported, 2);
+        assert.equal(imported.json.imported, 1);
 
-        // Re-importing same dates skips duplicates
+        // Re-importing the same date skips the duplicate
         const dupImport = await intern.post("/api/intern/logs/import", { csvText: csvPayload });
         assert.equal(dupImport.status, 200);
         assert.equal(dupImport.json.imported, 0);
-        assert.equal(dupImport.json.skippedDuplicate, 2);
+        assert.equal(dupImport.json.skippedDuplicate, 1);
 
         const history = await intern.get("/api/intern/logs?q=lint");
         assert.equal(history.json.logs.length, 1);
@@ -206,6 +205,86 @@ test("intern can import and export CSV logs without duplicating dates", async ()
         assert.match(exported.headers["content-type"], /text\/csv/);
         assert.match(exported.text, /"Setup, lint & build"/);
         assert.match(exported.text, /Waiting on review/);
+    } finally {
+        await app.close();
+    }
+});
+
+test("mentor can remove one intern from a shared code without affecting the others", async () => {
+    const app = makeApp();
+    try {
+        const mentor = createTestClient(app);
+        await joinMentor(mentor, "mentor_rm", "rm@example.com");
+        const { invite } = (await mentor.post("/api/mentor/invites", { maxUses: 3 })).json;
+
+        const interns = [];
+        for (const n of [1, 2, 3]) {
+            const client = createTestClient(app);
+            const res = await joinIntern(client, `INT-${n}`, invite.code, `i${n}@example.com`);
+            assert.equal(res.status, 201);
+            interns.push(client);
+        }
+        const listed = async () => (await mentor.get("/api/mentor/interns")).json.interns;
+        const removedId = (await listed()).find((i) => i.intern_code === "INT-2").id;
+        const url = `/api/mentor/invites/${invite.id}/interns/${removedId}`;
+
+        // Only the mentor who owns the code can remove someone
+        const other = createTestClient(app);
+        await joinMentor(other, "mentor_other", "other@example.com");
+        assert.equal((await other.request("DELETE", url)).status, 404);
+        assert.equal((await interns[0].request("DELETE", url)).status, 403);
+        assert.equal((await mentor.request("DELETE", `/api/mentor/invites/${invite.id}/interns/nobody`)).status, 404);
+
+        assert.equal((await mentor.request("DELETE", url)).status, 200);
+
+        // The removed intern is cut off, both signed in and signing in again
+        assert.equal((await interns[1].get("/api/intern/logs")).status, 403);
+        const login = await createTestClient(app).post("/api/intern/login", { internCode: "INT-2", password: "pass1234" });
+        assert.equal(login.status, 403);
+
+        // The other two are unaffected
+        assert.equal((await interns[0].get("/api/intern/logs")).status, 200);
+        assert.equal((await interns[2].get("/api/intern/logs")).status, 200);
+
+        // Mentor's list and records are updated
+        assert.deepEqual((await listed()).map((i) => i.intern_code).sort(), ["INT-1", "INT-3"]);
+        assert.equal((await mentor.get(`/api/mentor/interns/${removedId}/logs`)).status, 404);
+        assert.equal((await mentor.get(`/api/mentor/interns/${removedId}/export`)).status, 404);
+
+        // Removing the same intern twice must not free a second place
+        assert.equal((await mentor.request("DELETE", url)).status, 404);
+
+        // One new intern can take the freed place with the same code, and no more
+        const replacement = await joinIntern(createTestClient(app), "INT-4", invite.code, "i4@example.com");
+        assert.equal(replacement.status, 201);
+        const extra = await joinIntern(createTestClient(app), "INT-5", invite.code, "i5@example.com");
+        assert.equal(extra.status, 403);
+        assert.deepEqual((await listed()).map((i) => i.intern_code).sort(), ["INT-1", "INT-3", "INT-4"]);
+    } finally {
+        await app.close();
+    }
+});
+
+test("CSV import accepts only today's date, like the normal form", async () => {
+    const app = makeApp();
+    try {
+        const intern = createTestClient(app);
+        await joinIntern(intern, "INT-DATE", await issueInvite(app), "date@example.com");
+
+        const csvText = [
+            "Log Date,Today's Task,Work Done",
+            "2030-01-01,Future task,Future work",
+            "2026-12-13,Past task,Past work",
+            "2026-12-14,Today task,Today work",
+        ].join("\n");
+
+        const res = await intern.post("/api/intern/logs/import", { csvText });
+        assert.equal(res.status, 201);
+        assert.equal(res.json.imported, 1);
+        assert.equal(res.json.skippedInvalid, 2);
+
+        const history = await intern.get("/api/intern/logs");
+        assert.deepEqual(history.json.logs.map((l) => l.log_date), ["2026-12-14"]);
     } finally {
         await app.close();
     }
