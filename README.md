@@ -27,6 +27,7 @@ A full-stack **Node.js + Vanilla JavaScript + MongoDB** web application ready fo
     - Work Done
     - Blockages / Problems
   - Filter by date or blockers, search interns, and export an intern's history as CSV.
+  - Mentor can remove the intern by revoke code for that specific intern.
 
 ## Running Locally
 
