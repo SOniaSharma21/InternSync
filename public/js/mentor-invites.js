@@ -22,7 +22,15 @@ function renderInvites(invites) {
   const rows = invites
     .map((inv) => {
       const joined = inv.interns.length
-        ? inv.interns.map((i) => `${escapeHtml(i.full_name)} (${escapeHtml(i.intern_code)})`).join(", ")
+        ? inv.interns
+          .map((i) => {
+            const name = `${escapeHtml(i.full_name)} (${escapeHtml(i.intern_code)})`;
+            const action = i.removed
+              ? '<span class="muted">Removed</span>'
+              : `<button type="button" class="btn btn-ghost btn-sm" data-invite="${escapeHtml(inv.id)}" data-remove="${escapeHtml(i.id)}">Remove</button>`;
+            return `<div>${name} ${action}</div>`;
+          })
+          .join("")
         : "—";
       const statusLabel = {
         active: "Active",
@@ -65,6 +73,17 @@ function renderInvites(invites) {
         showFlash(flashStack, "Invite code copied.", "success");
       } catch {
         showFlash(flashStack, "Could not copy automatically; select the code and copy it.", "error");
+      }
+    });
+  });
+  inviteListContainer.querySelectorAll("[data-remove]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Remove this intern? They lose access and their place on this code opens for a new intern.")) return;
+      try {
+        await apiFetch(`/api/mentor/invites/${btn.dataset.invite}/interns/${btn.dataset.remove}`, { method: "DELETE" });
+        loadInvites();
+      } catch (err) {
+        showFlash(flashStack, err.message, "error");
       }
     });
   });

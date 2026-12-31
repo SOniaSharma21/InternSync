@@ -790,6 +790,11 @@ export function createApp(options = {}) {
             skippedInvalid += 1;
             continue;
           }
+          // Same rule as the normal form: logs can only be entered for today.
+          if (logDate !== getLocalTodayIso(now)) {
+            skippedInvalid += 1;
+            continue;
+          }
           if (existingDates.has(logDate)) {
             skippedDuplicate += 1;
             continue;
@@ -809,7 +814,7 @@ export function createApp(options = {}) {
 
         if (imported === 0 && skippedInvalid > 0 && skippedDuplicate === 0) {
           return sendJson(res, 400, {
-            error: "No valid rows found in CSV. Ensure dates use YYYY-MM-DD and tasks/work are filled.",
+            error: "No valid rows found in CSV. Only today's date (YYYY-MM-DD) is accepted, and tasks/work must be filled.",
           });
         }
 
@@ -928,6 +933,19 @@ export function createApp(options = {}) {
       }
 
       // Mentor endpoints
+      const inviteInternMatch = pathname.match(
+        /^\/api\/mentor\/invites\/([A-Za-z0-9_-]+)\/interns\/([A-Za-z0-9_-]+)$/
+      );
+      if (method === "DELETE" && inviteInternMatch) {
+        if (session?.role !== "mentor") {
+          return sendJson(res, 403, { error: "Mentor login is required to manage invites." });
+        }
+        const [, inviteId, internId] = inviteInternMatch;
+        const removed = await store.removeInternFromInvite(inviteId, internId, session.userId);
+        if (!removed) return sendJson(res, 404, { error: "Intern not found on this invite." });
+        return sendJson(res, 200, { message: "Intern removed." });
+      }
+
       const inviteRevokeMatch = pathname.match(/^\/api\/mentor\/invites\/([A-Za-z0-9_-]+)$/);
       if (pathname === "/api/mentor/invites" || inviteRevokeMatch) {
         if (session?.role !== "mentor") {
@@ -938,7 +956,14 @@ export function createApp(options = {}) {
           const joined = [];
           for (const internId of inv.used_by) {
             const intern = await store.findInternById(internId);
-            if (intern) joined.push({ id: intern.id, full_name: intern.full_name, intern_code: intern.intern_code });
+            if (intern) {
+              joined.push({
+                id: intern.id,
+                full_name: intern.full_name,
+                intern_code: intern.intern_code,
+                removed: inv.removed_ids.includes(intern.id),
+              });
+            }
           }
           const isExpired = Boolean(inv.expires_at && Date.parse(inv.expires_at) <= nowFn().getTime());
           const status = inv.revoked
@@ -1028,7 +1053,9 @@ export function createApp(options = {}) {
           return sendJson(res, 403, { error: "Mentor login is required to view intern records." });
         }
 
-        const rows = await store.listInternSummaries(session.userId);
+        const removedIds = new Set(await store.listRemovedInternIds(session.userId));
+        const summaries = await store.listInternSummaries(session.userId);
+        const rows = summaries.filter((r) => !removedIds.has(r.id));
         const interns = rows.map((r) => {
           const latest = formatDisplayTimestamp(r.latest_entered_at);
           const lastUpdated = formatDisplayTimestamp(r.last_updated_at);
@@ -1077,7 +1104,8 @@ export function createApp(options = {}) {
         const internId = mentorLogsMatch[1];
         const intern = await store.findInternById(internId);
         // A mentor only sees interns who joined with one of their own invite codes.
-        if (!intern || intern.mentor_id !== String(session.userId)) {
+        const removedIds = await store.listRemovedInternIds(session.userId);
+        if (!intern || intern.mentor_id !== String(session.userId) || removedIds.includes(intern.id)) {
           return sendJson(res, 404, { error: "Intern not found." });
         }
 
@@ -1124,7 +1152,8 @@ export function createApp(options = {}) {
 
         const internId = mentorExportMatch[1];
         const intern = await store.findInternById(internId);
-        if (!intern || intern.mentor_id !== String(session.userId)) {
+        const removedIds = await store.listRemovedInternIds(session.userId);
+        if (!intern || intern.mentor_id !== String(session.userId) || removedIds.includes(intern.id)) {
           return sendJson(res, 404, { error: "Intern not found." });
         }
 
